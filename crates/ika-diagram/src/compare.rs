@@ -101,16 +101,8 @@ fn point(text: &str, choice: &mut Choice) -> Result<(), String> {
 }
 
 pub(crate) fn render(compare: &Compare) -> String {
-    let columns: Vec<_> = compare
-        .choices
-        .iter()
-        .map(|c| if c.picked { "1.3fr" } else { "1fr" })
-        .collect();
-    let mut out = format!(
-        "<div class=\"ikd-cmp-grid\" style=\"grid-template-columns:{};min-width:{}rem\">",
-        columns.join(" "),
-        compare.choices.len() * 13
-    );
+    // 列の数は幅に合わせる（入りきらない案は次の行に送り、右端で切れないようにする）
+    let mut out = String::from("<div class=\"ikd-cmp-grid\">");
     for choice in &compare.choices {
         let class = if choice.picked {
             "ikd-opt ikd-pick"
@@ -180,11 +172,8 @@ mod tests {
     }
 
     #[test]
-    fn widens_the_picked_choice() {
+    fn marks_the_picked_choice() {
         let html = render(&parse_src("A\n  - x\n* B\n  + y\n  = 採用").unwrap());
-        assert!(html.starts_with(
-            "<div class=\"ikd-cmp-grid\" style=\"grid-template-columns:1fr 1.3fr;min-width:26rem\">"
-        ));
         assert!(html.contains("<div class=\"ikd-opt ikd-pick\"><h4>B</h4><ul><li class=\"ikd-pro\">y</li></ul><span class=\"ikd-verdict\">採用</span></div>"));
     }
 }

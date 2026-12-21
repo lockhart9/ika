@@ -1,19 +1,26 @@
-//! `er`: ER 図。字下げしない行がエンティティ（`表示名 英名`）、字下げした行が属性（`*名前: 型`。`*` は主キー）、
-//! `A 多重度 -- 多重度 B: 関係名` が関係。エンティティは書いた順に横一列に並べ、線で結ぶのは隣り合う箱だけ。
-//! 隣り合わない関係は図の下に文字で並べる。
+//! `er`: ER 図。字下げしない行がエンティティ（`表示名 英名`）、字下げした行が属性
+//! （`*名前: 型 {FK} // コメント`。`*` は主キー）、`A 多重度 -- 多重度 B: 関係名` が関係。
+//! 線の端はカラスの足で描き、位置は自動で決める。`--` は依存する関係（実線）、`..` は依存しない関係（破線）。
 //!
 //! ```text
 //! プロダクト Project
 //!   *name: string
 //! ノート Note
 //!   *path: string
+//!   project: string {FK} // 登録簿の name
 //! プロダクト 1 -- 0..* ノート: 属する
 //! ```
 
-use crate::{Line, ParseError, empty, esc, split_label};
+use crate::canvas::{Canvas, SMALL, SMALL_LINE, Stroke, Tip};
+use crate::entity::{self, Row};
+use crate::flow::{draw_label, label_lines, label_size};
+use crate::layout::{self, Dir, End, Graph};
+use crate::text::width;
+use crate::{AUTO_WIDTH, Line, ParseError, direction, empty, split_label};
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Er {
+    pub dir: Option<Dir>,
     pub entities: Vec<Entity>,
     pub relations: Vec<Relation>,
 }
@@ -30,7 +37,9 @@ pub struct Entity {
 pub struct Attr {
     pub name: String,
     pub ty: String,
-    pub key: bool,
+    /// `PK`・`FK`・`UK`
+    pub keys: Vec<String>,
+    pub comment: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,9 +50,12 @@ pub struct Relation {
     pub from_mult: String,
     pub to_mult: String,
     pub name: String,
+    /// `..`（依存しない関係）
+    pub dashed: bool,
 }
 
-const SHAPE: &str = "関係は「A 1 -- 0..* B: 関係名」の形で書きます";
+const SHAPE: &str =
+    "関係は「A 1 -- 0..* B: 関係名」の形で書きます（依存しない関係は -- の代わりに ..）";
 
 pub(crate) fn parse(lines: &[Line]) -> Result<Er, Vec<ParseError>> {
     let mut er = Er::default();
@@ -59,7 +71,9 @@ pub(crate) fn parse(lines: &[Line]) -> Result<Er, Vec<ParseError>> {
                 }
                 None => Err("属性の前にエンティティを書きます".into()),
             })
-        } else if line.text.contains("--") {
+        } else if let Some(dir) = direction(line.text) {
+            dir.map(|d| er.dir = Some(d))
+        } else if line.text.contains("--") || line.text.contains(" .. ") {
             pending.push(line);
             Ok(())
         } else {
@@ -112,9 +126,34 @@ fn is_ident(word: &str) -> bool {
 }
 
 fn attr(text: &str) -> Result<Attr, String> {
-    let (key, text) = match text.strip_prefix('*') {
-        Some(rest) => (true, rest.trim()),
-        None => (false, text),
+    let (text, comment) = match text.split_once(" // ") {
+        Some((text, comment)) => (text.trim(), comment.trim()),
+        None => (text, ""),
+    };
+    let mut keys = Vec::new();
+    let text = match text.strip_prefix('*') {
+        Some(rest) => {
+            keys.push("PK".to_string());
+            rest.trim()
+        }
+        None => text,
+    };
+    // 末尾の `{FK}`・`{PK, FK}`。型の `{ url, title }` などはそのまま残す
+    let tags = text
+        .strip_suffix('}')
+        .and_then(|t| t.rsplit_once('{'))
+        .map(|(head, tags)| (head, tags.split(',').map(str::trim).collect::<Vec<_>>()))
+        .filter(|(_, tags)| tags.iter().all(|t| matches!(*t, "PK" | "FK" | "UK")));
+    let text = match tags {
+        Some((head, tags)) => {
+            for tag in tags {
+                if !keys.iter().any(|k| k == tag) {
+                    keys.push(tag.to_string());
+                }
+            }
+            head.trim()
+        }
+        None => text,
     };
     let (name, ty) = split_label(text).unwrap_or((text, ""));
     if name.is_empty() {
@@ -123,13 +162,17 @@ fn attr(text: &str) -> Result<Attr, String> {
     Ok(Attr {
         name: name.to_string(),
         ty: ty.to_string(),
-        key,
+        keys,
+        comment: comment.to_string(),
     })
 }
 
 fn relation(text: &str, entities: &[Entity]) -> Result<Relation, String> {
     let (head, name) = split_label(text).unwrap_or((text, ""));
-    let (left, right) = head.split_once("--").ok_or(SHAPE)?;
+    let dashed = !head.contains("--");
+    let (left, right) = head
+        .split_once(if dashed { " .. " } else { "--" })
+        .ok_or(SHAPE)?;
     let (from, from_mult) = left.trim().rsplit_once(char::is_whitespace).ok_or(SHAPE)?;
     let (to_mult, to) = right.trim().split_once(char::is_whitespace).ok_or(SHAPE)?;
     let find = |name: &str| {
@@ -152,10 +195,11 @@ fn relation(text: &str, entities: &[Entity]) -> Result<Relation, String> {
         from_mult: from_mult.to_string(),
         to_mult: to_mult.to_string(),
         name: name.to_string(),
+        dashed,
     })
 }
 
-fn is_multiplicity(text: &str) -> bool {
+pub(crate) fn is_multiplicity(text: &str) -> bool {
     !text.is_empty()
         && text.split("..").count() <= 2
         && text
@@ -163,90 +207,109 @@ fn is_multiplicity(text: &str) -> bool {
             .all(|part| part == "*" || part == "n" || part == "m" || part.parse::<u32>().is_ok())
 }
 
-pub(crate) fn render(er: &Er) -> String {
-    let mut drawn = vec![false; er.relations.len()];
-    let mut out = String::from("<div class=\"ikd-er-row\">");
-    for (i, entity) in er.entities.iter().enumerate() {
-        if i > 0 {
-            // 左の箱 i-1 と右の箱 i を結ぶ関係（向きはどちらでもよい）
-            let found = er.relations.iter().enumerate().find(|(r, rel)| {
-                !drawn[*r]
-                    && ((rel.from == i - 1 && rel.to == i) || (rel.from == i && rel.to == i - 1))
-            });
-            match found {
-                Some((r, rel)) => {
-                    drawn[r] = true;
-                    let (left, right) = if rel.from == i - 1 {
-                        (&rel.from_mult, &rel.to_mult)
-                    } else {
-                        (&rel.to_mult, &rel.from_mult)
-                    };
-                    out.push_str(&format!(
-                        "<div class=\"ikd-rel\"><span class=\"ikd-mu ikd-a\">{}</span><span class=\"ikd-mu ikd-b\">{}</span><span class=\"ikd-nm\">{}</span></div>",
-                        esc(left),
-                        esc(right),
-                        esc(&rel.name)
-                    ));
-                }
-                None => out.push_str("<div class=\"ikd-rel ikd-none\"></div>"),
-            }
-        }
-        out.push_str(&entity_box(entity));
+/// 多重度のカラスの足
+fn tip(mult: &str) -> Tip {
+    let (low, high) = mult.split_once("..").unwrap_or((
+        match mult {
+            "*" | "n" | "m" => "0",
+            other => other,
+        },
+        mult,
+    ));
+    match (low == "0", high == "1") {
+        (true, true) => Tip::ZeroOrOne,
+        (false, true) => Tip::One,
+        (true, false) => Tip::ZeroOrMore,
+        (false, false) => Tip::OneOrMore,
     }
-    out.push_str("</div>");
-
-    let rest: Vec<_> = er
-        .relations
-        .iter()
-        .zip(&drawn)
-        .filter(|(_, drawn)| !**drawn)
-        .map(|(rel, _)| rel)
-        .collect();
-    if !rest.is_empty() {
-        out.push_str("<ul class=\"ikd-rels\">");
-        for rel in rest {
-            let name = if rel.name.is_empty() {
-                String::new()
-            } else {
-                format!("：{}", esc(&rel.name))
-            };
-            out.push_str(&format!(
-                "<li>{} <i>{}</i> ― <i>{}</i> {}{name}</li>",
-                esc(&er.entities[rel.from].name),
-                esc(&rel.from_mult),
-                esc(&rel.to_mult),
-                esc(&er.entities[rel.to].name),
-            ));
-        }
-        out.push_str("</ul>");
-    }
-    out
 }
 
-fn entity_box(entity: &Entity) -> String {
-    let english = if entity.english.is_empty() {
-        String::new()
+/// 線の端に添える文字の大きさ（両端の大きいほう）
+pub(crate) fn end_size(a: &str, b: &str) -> (f64, f64) {
+    let w = width(a, SMALL).max(width(b, SMALL));
+    if w > 0.0 {
+        (w + 6.0, SMALL_LINE)
     } else {
-        format!("<em>{}</em>", esc(&entity.english))
-    };
-    let mut out = format!(
-        "<div class=\"ikd-ent\"><h4>{}{english}</h4>",
-        esc(&entity.name)
-    );
-    if !entity.attrs.is_empty() {
-        out.push_str("<ul>");
-        for attr in &entity.attrs {
-            let key = if attr.key { "<u>PK</u>" } else { "" };
-            out.push_str(&format!(
-                "<li><span>{key}{}</span><i>{}</i></li>",
-                esc(&attr.name),
-                esc(&attr.ty)
-            ));
-        }
-        out.push_str("</ul>");
+        (0.0, 0.0)
     }
-    out.push_str("</div>");
-    out
+}
+
+pub(crate) fn render(er: &Er) -> String {
+    let boxes: Vec<entity::Entity> = er
+        .entities
+        .iter()
+        .map(|e| entity::Entity {
+            title: &e.name,
+            sub: e.english.clone(),
+            italic: false,
+            parts: vec![
+                e.attrs
+                    .iter()
+                    .map(|a| Row {
+                        keys: &a.keys,
+                        name: &a.name,
+                        ty: &a.ty,
+                        comment: &a.comment,
+                        class: "",
+                    })
+                    .collect(),
+            ],
+        })
+        .collect();
+    let build = |_| Graph {
+        nodes: boxes
+            .iter()
+            .map(|b| {
+                let (w, h) = b.size();
+                layout::Node {
+                    w,
+                    h,
+                    group: None,
+                    center_port: false,
+                }
+            })
+            .collect(),
+        edges: er
+            .relations
+            .iter()
+            .map(|r| layout::Edge {
+                from: End::Node(r.from),
+                to: End::Node(r.to),
+                label: (!r.name.is_empty()).then(|| label_size(&label_lines(&r.name))),
+                end_text: end_size(&r.from_mult, &r.to_mult),
+                fan: None,
+            })
+            .collect(),
+        groups: Vec::new(),
+        node_gap: 36.0,
+        stub: 24.0,
+        align_start: false,
+    };
+    let layout = match er.dir {
+        Some(dir) => layout::layout(&build(dir), dir),
+        None => layout::auto(build, AUTO_WIDTH).1,
+    };
+    let mut canvas = Canvas::default();
+    for (relation, route) in er.relations.iter().zip(&layout.edges) {
+        let stroke = if relation.dashed {
+            Stroke::Dashed
+        } else {
+            Stroke::Solid
+        };
+        canvas.line(
+            &route.points,
+            stroke,
+            tip(&relation.from_mult),
+            tip(&relation.to_mult),
+        );
+        draw_label(&mut canvas, route, &relation.name);
+        canvas.end_text(&route.points, true, &relation.from_mult);
+        canvas.end_text(&route.points, false, &relation.to_mult);
+    }
+    for (b, r) in boxes.iter().zip(&layout.nodes) {
+        b.draw(&mut canvas, r);
+    }
+    canvas.finish(layout.w, layout.h)
 }
 
 #[cfg(test)]
@@ -258,7 +321,7 @@ mod tests {
         parse(&lines(src))
     }
 
-    const SAMPLE: &str = "プロダクト Project\n  *name: string\n  status: enum\nノート Note\n  *path: string\nタグ Tag\n  *name: string\n\nプロダクト 1 -- 0..* ノート: 属する\nTag 0..* -- 0..* Note: 付ける\nプロダクト 1 -- 0..* タグ\n";
+    const SAMPLE: &str = "プロダクト Project\n  *name: string\n  status: enum\nノート Note\n  *path: string\nタグ Tag\n  *name: string\n\nプロダクト 1 -- 0..* ノート: 属する\nTag 0..* -- 0..* Note: 付ける\nプロダクト 1 .. 0..1 タグ\n";
 
     #[test]
     fn parses_entities_attributes_and_relations_by_either_name() {
@@ -266,7 +329,7 @@ mod tests {
         assert_eq!(er.entities.len(), 3);
         assert_eq!(er.entities[0].name, "プロダクト");
         assert_eq!(er.entities[0].english, "Project");
-        assert!(er.entities[0].attrs[0].key);
+        assert_eq!(er.entities[0].attrs[0].keys, ["PK"]);
         assert_eq!(er.entities[0].attrs[1].ty, "enum");
         assert_eq!(
             er.relations[1],
@@ -275,8 +338,26 @@ mod tests {
                 to: 1,
                 from_mult: "0..*".into(),
                 to_mult: "0..*".into(),
-                name: "付ける".into()
+                name: "付ける".into(),
+                dashed: false,
             }
+        );
+        assert!(er.relations[2].dashed);
+    }
+
+    #[test]
+    fn parses_keys_and_comments_without_touching_types() {
+        let er = parse_src(
+            "A\n  *id: Id {FK}\n  link: {url, title} | null\n  mail: string {UK} // 小文字にそろえる\n",
+        )
+        .unwrap();
+        let attrs = &er.entities[0].attrs;
+        assert_eq!(attrs[0].keys, ["PK", "FK"]);
+        assert_eq!(attrs[1].ty, "{url, title} | null");
+        assert!(attrs[1].keys.is_empty());
+        assert_eq!(
+            (attrs[2].ty.as_str(), attrs[2].comment.as_str()),
+            ("string", "小文字にそろえる")
         );
     }
 
@@ -288,21 +369,28 @@ mod tests {
     }
 
     #[test]
-    fn draws_adjacent_relations_and_lists_the_rest() {
-        let html = render(&parse_src(SAMPLE).unwrap());
-        // プロダクト─ノート（1 … 0..*）、ノート─タグは逆向きに書いても左右を合わせる
-        assert!(html.contains("<div class=\"ikd-rel\"><span class=\"ikd-mu ikd-a\">1</span><span class=\"ikd-mu ikd-b\">0..*</span><span class=\"ikd-nm\">属する</span></div>"));
-        assert!(html.contains("<span class=\"ikd-nm\">付ける</span>"));
+    fn draws_every_relation_including_to_itself() {
+        let html = render(&parse_src(&format!("{SAMPLE}ノート 0..1 -- * ノート: 親\n")).unwrap());
+        assert_eq!(html.matches("<path class=\"ikd-e").count(), 4, "{html}");
+        assert_eq!(html.matches("class=\"ikd-e ikd-dash\"").count(), 1);
         assert!(html.contains("<li><span><u>PK</u>name</span><i>string</i></li>"));
-        assert!(html.contains(
-            "<ul class=\"ikd-rels\"><li>プロダクト <i>1</i> ― <i>0..*</i> タグ</li></ul>"
-        ));
+        for text in ["属する", "付ける", "親", "0..1"] {
+            assert!(
+                html.contains(&format!("<span>{text}</span>")),
+                "{text}: {html}"
+            );
+        }
     }
 
     #[test]
-    fn leaves_a_gap_between_unrelated_neighbours() {
-        let html = render(&parse_src("A\nB").unwrap());
-        assert!(html.contains("<div class=\"ikd-rel ikd-none\"></div>"));
-        assert!(!html.contains("ikd-rels"));
+    fn multiplicities_become_crow_feet() {
+        let got = ["1", "0..1", "*", "0..*", "1..*", "n", "2..5"].map(tip);
+        use Tip::*;
+        assert_eq!(
+            got,
+            [
+                One, ZeroOrOne, ZeroOrMore, ZeroOrMore, OneOrMore, ZeroOrMore, OneOrMore
+            ]
+        );
     }
 }

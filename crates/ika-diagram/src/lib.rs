@@ -9,30 +9,38 @@
 use std::fmt;
 
 mod bars;
+mod canvas;
 mod class;
 mod compare;
+mod entity;
 mod er;
 mod flow;
 mod layers;
+mod layout;
 mod matrix;
 mod seq;
+mod simplex;
+mod text;
 mod timeline;
 mod tree;
 
 pub use bars::{Bar, Bars};
-pub use class::{Class, Classes, Member};
+pub use canvas::{Stroke, Tip};
+pub use class::{Class, Classes, Link, Member, Note, Package};
 pub use compare::{Choice, Compare, Point};
 pub use er::{Attr, Entity, Er, Relation};
-pub use flow::{Branch, Flow, Node, NodeKind};
+pub use flow::{Edge, Flow, Group, Node, NodeKind, Shape, Target};
 pub use layers::{Layer, Layers, Tone};
+pub use layout::Dir;
 pub use matrix::{Axis, Matrix, MatrixItem, Quadrant};
-pub use seq::{Arrow, Seq, Step};
+pub use seq::{Message, Participant, Seq, Side, Step};
 pub use timeline::{Item, Timeline};
 pub use tree::{Tree, TreeNode};
 
 /// 図として扱う言語名
 pub const LANGS: &[&str] = &[
-    "seq", "flow", "layers", "er", "class", "timeline", "compare", "tree", "matrix", "bars",
+    "seq", "flow", "state", "layers", "er", "class", "timeline", "compare", "tree", "matrix",
+    "bars",
 ];
 
 /// 図の部品のスタイル。`:root` に色・フォントの変数の既定値（ライト・ダーク）を持つ
@@ -83,7 +91,8 @@ pub fn parse(lang: &str, src: &str) -> Option<Result<Diagram, Vec<ParseError>>> 
     let lines = lines(src);
     Some(match lang {
         "seq" => seq::parse(&lines).map(Diagram::Seq),
-        "flow" => flow::parse(&lines).map(Diagram::Flow),
+        "flow" => flow::parse(&lines, false).map(Diagram::Flow),
+        "state" => flow::parse(&lines, true).map(Diagram::Flow),
         "layers" => layers::parse(&lines).map(Diagram::Layers),
         "er" => er::parse(&lines).map(Diagram::Er),
         "class" => class::parse(&lines).map(Diagram::Class),
@@ -100,7 +109,7 @@ pub fn parse(lang: &str, src: &str) -> Option<Result<Diagram, Vec<ParseError>>> 
 pub fn render(diagram: &Diagram) -> String {
     let (kind, body) = match diagram {
         Diagram::Seq(d) => ("seq", seq::render(d)),
-        Diagram::Flow(d) => ("flow", flow::render(d)),
+        Diagram::Flow(d) => (if d.state { "state" } else { "flow" }, flow::render(d)),
         Diagram::Layers(d) => ("layers", layers::render(d)),
         Diagram::Er(d) => ("er", er::render(d)),
         Diagram::Class(d) => ("class", class::render(d)),
@@ -227,6 +236,23 @@ fn split_note(text: &str) -> (&str, &str) {
     }
 }
 
+/// 向きの指定が無い図を右向きに描く幅の上限（px）。超えるなら下向きにする
+const AUTO_WIDTH: f64 = 800.0;
+
+/// `dir: down` など、図の進む向きの行。その行でなければ `None`
+fn direction(text: &str) -> Option<Result<Dir, String>> {
+    let (key, value) = split_label(text)?;
+    (key == "dir").then(|| match value {
+        "right" => Ok(Dir::Right),
+        "down" => Ok(Dir::Down),
+        "left" => Ok(Dir::Left),
+        "up" => Ok(Dir::Up),
+        _ => Err(format!(
+            "向きは right・down・left・up のどれかです: {value}"
+        )),
+    })
+}
+
 /// 図の中身が1行もないときの誤り
 fn empty(what: &str) -> Vec<ParseError> {
     vec![ParseError::new(1, format!("{what}がありません"))]
@@ -247,6 +273,7 @@ mod tests {
         let samples = [
             ("seq", "A -> B: x"),
             ("flow", "a -> b"),
+            ("state", "[*] -> a: x"),
             ("layers", "上: a"),
             ("er", "E\n  *id: int"),
             ("class", "A"),

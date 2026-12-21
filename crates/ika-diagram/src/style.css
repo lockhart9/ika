@@ -31,44 +31,61 @@
 .ikd-legend .ikd-sw-new::before { background:var(--accent-tint); border-color:var(--accent); }
 .ikd-legend .ikd-sw-keep::before { background:var(--moss-tint); border-color:var(--moss); }
 
-/* seq */
-.ikd-seq-grid { display:grid; grid-template-columns:repeat(calc(var(--n) * 2), minmax(0,1fr));
-  grid-template-rows:auto repeat(var(--rows), auto); min-width:calc(var(--n) * 9rem); font-size:.8rem; }
-.ikd-p { grid-row:1; grid-column:var(--a) / var(--b); justify-self:center; z-index:2; padding:.35rem 1rem; background:var(--accent-tint);
-  border:1px solid var(--accent); border-radius:6px; font-weight:700; text-align:center; margin-bottom:.4rem; }
-.ikd-life { grid-row:2 / -1; grid-column:var(--a) / var(--b); z-index:0;
-  background:linear-gradient(var(--line-2),var(--line-2)) center / 1px 100% no-repeat; }
-.ikd-m { grid-row:var(--r); grid-column:var(--a) / var(--b); position:relative; z-index:1; padding:1rem 0 .55rem; text-align:center; }
-.ikd-m span { background:var(--raise); padding:0 .6rem; position:relative; z-index:1; }
-.ikd-m::before { content:""; position:absolute; left:0; right:0; bottom:.45rem; border-bottom:1.5px solid var(--ink-2); }
-.ikd-m::after { content:""; position:absolute; right:-1px; bottom:calc(.45rem - 4.25px); border-left:7px solid var(--ink-2); border-top:5px solid transparent; border-bottom:5px solid transparent; }
-.ikd-m.ikd-l::after { right:auto; left:-1px; border-left:0; border-right:7px solid var(--ink-2); }
-.ikd-m.ikd-ret { color:var(--ink-2); } .ikd-m.ikd-ret::before { border-bottom-style:dashed; }
-.ikd-m.ikd-hot::before { border-bottom-color:var(--accent); }
-.ikd-m.ikd-hot::after { border-left-color:var(--accent); }
-.ikd-m.ikd-hot.ikd-l::after { border-left-color:transparent; border-right-color:var(--accent); }
-.ikd-note { grid-row:var(--r); grid-column:var(--a) / var(--b); z-index:1; align-self:center; margin:.6rem 0; padding:.35rem .7rem;
-  background:var(--gold-tint); border:1px solid var(--gold); border-radius:4px; text-align:center; font-size:.74rem; }
+/* 自動配置の図（seq・flow・state・class・er）。線と図形は SVG、文字は HTML の箱。
+   位置と大きさは Rust 側（canvas.rs・entity.rs）が px で決めるので、文字の大きさと行の高さは変えない */
+.ikd-cv { position:relative; margin:0 auto; font-size:13px; line-height:19px; }
+.ikd-cv svg { position:absolute; inset:0; overflow:visible; }
+.ikd-tx { position:absolute; }
+.ikd-tx > div { position:absolute; }
+.ikd-t { display:flex; align-items:center; justify-content:center; text-align:center; white-space:nowrap; font-weight:500; }
+.ikd-t small { display:block; font-size:11px; line-height:16px; font-weight:400; color:var(--ink-3); }
+.ikd-t.ikd-key, .ikd-t.ikd-q { font-weight:700; }
+.ikd-s { fill:var(--raise); stroke:var(--line-2); stroke-width:1.2; stroke-linejoin:round; }
+.ikd-s.ikd-key { fill:var(--accent-tint); stroke:var(--accent); }
+.ikd-s.ikd-ok { fill:var(--moss-tint); stroke:var(--moss); }
+.ikd-s.ikd-bad, .ikd-s.ikd-q { fill:var(--gold-tint); stroke:var(--gold); }
+.ikd-s.ikd-bad { stroke-dasharray:5 3; }
+.ikd-s.ikd-nofill { fill:none; stroke-dasharray:none; }
+.ikd-s.ikd-memo { fill:var(--gold-tint); stroke:var(--gold); stroke-width:1; }
+.ikd-s.ikd-ring { stroke:var(--ink); stroke-width:1.5; }
+.ikd-solid { fill:var(--ink); }
+.ikd-t.ikd-memo { font-size:11px; line-height:16px; font-weight:400; }
+.ikd-s.ikd-man { stroke-width:1.6; } .ikd-s.ikd-man:not(.ikd-key, .ikd-ok, .ikd-bad) { stroke:var(--ink-2); }
+.ikd-e { fill:none; stroke:var(--ink-2); stroke-width:1.4; }
+.ikd-e.ikd-dash { stroke-dasharray:5 4; }
+.ikd-e.ikd-faint { stroke:var(--gold); stroke-width:1; stroke-dasharray:2 3; }
+.ikd-e.ikd-hot { stroke:var(--accent); stroke-width:2.4; }
+.ikd-h { fill:var(--ink-2); }
+.ikd-hh { fill:var(--raise); stroke:var(--ink-2); stroke-width:1.4; stroke-linejoin:round; }
+.ikd-hl { fill:none; stroke:var(--ink-2); stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
+.ikd-h.ikd-hot { fill:var(--accent); } .ikd-hh.ikd-hot, .ikd-hl.ikd-hot { stroke:var(--accent); }
+.ikd-g { fill:var(--paper); stroke:var(--line-2); stroke-width:1; }
+.ikd-g.ikd-region { fill:none; stroke-dasharray:4 4; }
+.ikd-gt { font-size:11.5px; line-height:16px; font-weight:700; color:var(--ink-2); }
+.ikd-gt span { background:var(--paper); padding:0 3px; }
+.ikd-lb { font-size:11px; line-height:16px; font-weight:400; color:var(--ink-2); background:var(--raise); }
+.ikd-lb.ikd-in { background:var(--paper); }
+.ikd-end { font-size:11px; line-height:16px; font-weight:400; color:var(--ink-2); }
 
-/* flow */
-.ikd-flow-row { display:flex; align-items:center; width:max-content; font-size:.8rem; line-height:1.5; }
+/* seq */
+.ikd-g.ikd-box { fill:none; } .ikd-gt.ikd-box span { background:none; }
+.ikd-life { stroke:var(--line-2); stroke-width:1.2; stroke-dasharray:4 3; }
+.ikd-act { fill:var(--accent-tint); stroke:var(--accent); }
+.ikd-end-x { stroke-width:2; }
+.ikd-ms span { background:var(--raise); padding:0 3px; }
+.ikd-frame { fill:none; stroke:var(--ink-3); stroke-width:1; }
+.ikd-cut { stroke:var(--ink-3); stroke-width:1; stroke-dasharray:5 4; }
+.ikd-tab { fill:var(--paper); stroke:var(--ink-3); stroke-width:1; }
+.ikd-tabt { font-size:11px; font-weight:700; color:var(--ink-2); }
+.ikd-guard { font-size:11px; line-height:16px; font-weight:400; color:var(--ink-2); }
+.ikd-guard span { background:var(--raise); padding:0 3px; }
+
+/* 箱（tree） */
 .ikd-node { flex:none; padding:.5rem .95rem; background:var(--raise); border:1px solid var(--line-2); border-radius:6px; text-align:center; font-weight:500; }
 .ikd-node small { display:block; color:var(--ink-3); font-size:.68rem; font-weight:400; }
 .ikd-node.ikd-key { background:var(--accent-tint); border-color:var(--accent); font-weight:700; }
 .ikd-node.ikd-ok { background:var(--moss-tint); border-color:var(--moss); }
 .ikd-node.ikd-bad { background:var(--gold-tint); border-color:var(--gold); }
-.ikd-node.ikd-q { border-radius:2rem; background:var(--gold-tint); border-color:var(--gold); padding-inline:1.1rem; font-weight:700; }
-.ikd-arrow { flex:none; position:relative; width:3rem; height:1.5px; background:var(--ink-3); margin:0 .15rem; }
-.ikd-arrow::after { content:""; position:absolute; right:-1px; top:-4.25px; border-left:7px solid var(--ink-3); border-top:5px solid transparent; border-bottom:5px solid transparent; }
-.ikd-arrow b { position:absolute; left:0; right:0; bottom:.4rem; text-align:center; font-size:.68rem; font-weight:500; color:var(--ink-2); white-space:nowrap; }
-.ikd-fork { display:flex; flex-direction:column; gap:1rem; }
-.ikd-lane { display:flex; align-items:center; position:relative; }
-.ikd-lane::before { content:""; position:absolute; left:0; border-left:1.5px solid var(--ink-3); }
-.ikd-lane:first-child::before { top:50%; bottom:-1rem; }
-.ikd-lane:last-child::before { top:0; bottom:50%; }
-.ikd-lane:only-child::before { display:none; }
-.ikd-lane > .ikd-arrow:first-child { margin-left:0; }
-.ikd-node.ikd-back { background:transparent; border-style:dashed; border-color:var(--ink-3); color:var(--ink-2); font-weight:400; }
 
 /* tree（左に寄せた木。子は字下げし、罫線で親につなぐ） */
 .ikd-tv, .ikd-tv ul { list-style:none; margin:0; padding:0; }
@@ -117,41 +134,19 @@
 .ikd-chips { display:flex; flex-wrap:wrap; gap:.4rem .5rem; }
 .ikd-chips span { padding:.12rem .65rem; border:1px solid var(--line-2); border-radius:1rem; background:var(--raise); font-family:var(--mono); font-size:.72rem; }
 
-/* er・class の箱 */
-.ikd-er-row { display:flex; align-items:flex-start; width:max-content; }
-.ikd-ent { flex:none; width:12.5rem; background:var(--raise); border:1px solid var(--line-2); border-radius:6px; font-size:.78rem; line-height:1.55; }
-.ikd-ent h4 { margin:0; padding:.45rem .85rem; background:var(--accent-tint); border-bottom:1px solid var(--line-2); border-radius:5px 5px 0 0; font-size:.84rem; font-weight:700; }
-.ikd-ent > h4:last-child { border-bottom:0; border-radius:5px; }
-.ikd-ent h4 em { font:400 .68rem var(--mono); font-style:normal; color:var(--ink-3); margin-left:.5rem; }
-.ikd-ent h4.ikd-abs { font-style:italic; }
-.ikd-ent ul { padding:.4rem 0; }
-.ikd-ent ul + ul { border-top:1px solid var(--line); }
-.ikd-ent li { display:flex; justify-content:space-between; gap:.6rem; padding:.1rem .85rem; }
-.ikd-ent li i { font:400 .7rem var(--mono); font-style:normal; color:var(--ink-3); white-space:nowrap; }
-.ikd-ent li u { text-decoration:none; font:700 .58rem/1.5 var(--mono); border:1px solid var(--accent); color:var(--accent); border-radius:3px; padding:0 .25rem; margin-right:.4rem; }
-.ikd-rel { flex:none; width:7.5rem; position:relative; height:2.3rem; }
-.ikd-rel::before { content:""; position:absolute; left:0; right:0; top:1.12rem; border-top:1.5px solid var(--ink-2); }
-.ikd-rel.ikd-none { width:2.5rem; } .ikd-rel.ikd-none::before { display:none; }
-.ikd-mu { position:absolute; top:.1rem; font:.68rem var(--mono); color:var(--ink-2); }
-.ikd-mu.ikd-a { left:.3rem; } .ikd-mu.ikd-b { right:.3rem; }
-.ikd-nm { position:absolute; left:0; right:0; top:1.3rem; text-align:center; font-size:.7rem; color:var(--ink-2); }
-.ikd-rels { margin-top:1.2rem !important; font-size:.76rem; color:var(--ink-2); }
-.ikd-rels i { font:.7rem var(--mono); font-style:normal; }
-
-/* class の継承の木（中空の三角が親を指す） */
-.ikd-forest { display:flex; gap:2.5rem; align-items:flex-start; width:max-content; margin:0 auto; }
-.ikd-inh { display:flex; flex-direction:column; align-items:center; }
-.ikd-stem { position:relative; width:0; height:1.5rem; border-left:1.5px solid var(--ink-2); margin-top:.7rem; }
-.ikd-stem::before, .ikd-stem::after { content:""; position:absolute; left:50%; transform:translateX(-50%); }
-.ikd-stem::before { top:-.78rem; width:.9rem; height:.8rem; background:var(--ink-2); clip-path:polygon(50% 0,0 100%,100% 100%); }
-.ikd-stem::after { top:-.6rem; width:.55rem; height:.46rem; background:var(--raise); clip-path:polygon(50% 0,0 100%,100% 100%); }
-.ikd-kids { display:flex; align-items:flex-start; }
-.ikd-kid { position:relative; padding:1rem .7rem 0; }
-.ikd-kid::before { content:""; position:absolute; top:0; left:0; right:0; border-top:1.5px solid var(--ink-2); }
-.ikd-kid:first-child::before { left:50%; }
-.ikd-kid:last-child::before { right:50%; }
-.ikd-kid:only-child::before { display:none; }
-.ikd-kid::after { content:""; position:absolute; top:0; left:50%; height:1rem; border-left:1.5px solid var(--ink-2); }
+/* er・class の箱（高さは entity.rs とそろえる: 見出し 34・行 19・コメント 15・区画の余白 6） */
+.ikd-ent, .ikd-ent * { box-sizing:border-box; }
+.ikd-ent { background:var(--raise); border:1px solid var(--line-2); border-radius:6px; font-size:12.5px; line-height:19px; white-space:nowrap; }
+.ikd-ent h4 { margin:0; height:33px; padding:6px 12px 0; background:var(--accent-tint); border-radius:5px 5px 0 0; font-size:13.5px; line-height:19px; font-weight:700; color:var(--ink); }
+.ikd-ent > h4:last-child { height:100%; border-radius:5px; }
+.ikd-ent h4 em { font:400 11px var(--mono); color:var(--ink-3); margin-left:8px; }
+.ikd-ent .ikd-abs { font-style:italic; } .ikd-ent .ikd-static { text-decoration:underline; }
+.ikd-ent ul { padding:6px 0; border-top:1px solid var(--line-2); }
+.ikd-ent ul + ul { border-top-color:var(--line); }
+.ikd-ent li { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 12px; padding:0 12px; }
+.ikd-ent li i { font:400 11px/19px var(--mono); color:var(--ink-3); }
+.ikd-ent li small { flex-basis:100%; font-size:11px; line-height:15px; color:var(--ink-3); }
+.ikd-ent li u { text-decoration:none; font:700 9px/13px var(--mono); border:1px solid var(--accent); color:var(--accent); border-radius:3px; padding:0 3px; margin-right:5px; vertical-align:1px; }
 
 /* timeline */
 .ikd-tl { list-style:none; margin:0; padding:0 0 0 1.7rem !important; border-left:1.5px solid var(--line-2); font-size:.92rem; line-height:1.9; }
@@ -163,7 +158,7 @@
 .ikd-tl time { display:block; font:600 .76rem/1.6 var(--mono); color:var(--ink-3); }
 
 /* compare */
-.ikd-cmp-grid { display:grid; gap:1rem; align-items:start; font-size:.8rem; line-height:1.65; }
+.ikd-cmp-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr)); gap:1rem; align-items:start; font-size:.8rem; line-height:1.65; }
 .ikd-opt { padding:1rem 1.1rem; border:1px dashed var(--line-2); border-radius:8px; color:var(--ink-2); }
 .ikd-opt.ikd-pick { background:var(--paper); border:1.5px solid var(--accent); color:var(--ink); padding-block:1.2rem; }
 .ikd-opt h4 { margin:0 0 .25rem; font-size:.9rem; font-weight:700; color:var(--ink); }
