@@ -25,13 +25,34 @@ pub fn parse(text: &str) -> Result<Option<BTreeMap<String, String>>> {
             bail!("フロントマターはネストできません: {line}");
         }
         if fields
-            .insert(key.to_string(), value.trim().to_string())
+            .insert(key.to_string(), scalar(value.trim()))
             .is_some()
         {
             bail!("フロントマターのキーが重複しています: {key}");
         }
     }
     bail!("フロントマターが `---` で閉じられていません")
+}
+
+/// 値全体を囲む引用符を外す（YAML と同じ）。途中に同じ引用符があれば、囲みではないのでそのまま返す
+fn scalar(value: &str) -> String {
+    for quote in ['"', '\''] {
+        let Some(inner) = value
+            .strip_prefix(quote)
+            .and_then(|v| v.strip_suffix(quote))
+        else {
+            continue;
+        };
+        if quote == '"' {
+            let plain = inner.replace("\\\\", "").replace("\\\"", "");
+            if !plain.contains(['"', '\\']) {
+                return inner.replace("\\\"", "\"").replace("\\\\", "\\");
+            }
+        } else if !inner.replace("''", "").contains('\'') {
+            return inner.replace("''", "'");
+        }
+    }
+    value.to_string()
 }
 
 /// `[a, b]` を要素のリストにする
@@ -77,6 +98,20 @@ mod tests {
         assert_eq!(body(text), "body\n");
         assert_eq!(head(text), &text[..text.len() - "body\n".len()]);
         assert_eq!(head("# no frontmatter"), "");
+    }
+
+    #[test]
+    fn strips_quotes_only_when_they_wrap_the_whole_value() {
+        let title = |value: &str| {
+            let text = format!("---\ntitle: {value}\n---\n");
+            parse(&text).unwrap().unwrap()["title"].clone()
+        };
+        assert_eq!(title("\"A: B\""), "A: B");
+        assert_eq!(title("'it''s'"), "it's");
+        assert_eq!(title(r#""a \"b\" c""#), "a \"b\" c");
+        assert_eq!(title("\"a\" と \"b\""), "\"a\" と \"b\"");
+        assert_eq!(title("\""), "\"");
+        assert_eq!(title("「A」"), "「A」");
     }
 
     #[test]

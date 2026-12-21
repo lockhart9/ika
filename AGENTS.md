@@ -48,7 +48,7 @@ KB は変わり続けるデータなので、リポジトリにコミットせ�
 | `.claude-plugin/marketplace.json` | Claude 向けプラグイン置き場の定義（このリポジトリ自体。公開ストアではなくローカル用） |
 | `.agents/plugins/marketplace.json` | Codex・ChatGPT 向けプラグイン置き場の定義（ローカル用） |
 | `cli/` | `ika` CLI（Rust）。登録・検証・各クライアント向けエクスポート |
-| `crates/ika-diagram/` | 図の記法（`seq`・`flow` など）を解析し、CSS だけで描く HTML にするライブラリ（依存なし・publish しない） |
+| `crates/ika-diagram/` | 図の記法を解析し、JS なしの HTML にするライブラリ（依存なし） |
 | `dist/` | `ika export` の出力（Git管理外） |
 | `local/` | Git に入れない下書き・機密メモ（Git管理外） |
 

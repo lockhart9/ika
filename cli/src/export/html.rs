@@ -11,7 +11,8 @@ use anyhow::{Context, Result, bail};
 
 use crate::registry::{self, Project};
 use crate::render::{
-    self, Href, LinkKind, RenderOptions, Rendered, esc, is_web_url, percent_decode, percent_encode,
+    self, Href, LinkKind, RenderOptions, Rendered, esc, is_web_url, kind_label, percent_decode,
+    percent_encode,
 };
 use crate::{check, frontmatter, import, kb, root, serve};
 
@@ -751,31 +752,11 @@ fn newest(doc: &Doc) -> (std::cmp::Reverse<String>, PathBuf) {
     (std::cmp::Reverse(doc.date.clone()), doc.rel.clone())
 }
 
-fn kind_label(kind: &str) -> &str {
-    match kind {
-        "project" => "プロダクト概要",
-        "spec" => "要件書",
-        "note" => "ノート",
-        "insight" => "知見",
-        "decision" => "決定",
-        "source" => "取り込んだ資料",
-        other => other,
-    }
-}
-
 fn status_badge(status: &str) -> String {
-    let (label, tone) = match status {
-        "" => return String::new(),
-        "draft" => ("下書き", "open"),
-        "proposed" => ("案", "open"),
-        "approved" => ("承認済み", "ok"),
-        "accepted" => ("採用", "ok"),
-        "done" => ("実装済み", "ok"),
-        "superseded" => ("覆された", "ended"),
-        "rejected" => ("却下", "ended"),
-        "dropped" => ("中止", "ended"),
-        other => (other, ""),
-    };
+    if status.is_empty() {
+        return String::new();
+    }
+    let (label, tone) = render::status_label(status);
     format!("<span class=\"st st-{tone}\">{}</span>", esc(label))
 }
 

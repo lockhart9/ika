@@ -4,7 +4,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use super::page::{esc, layout};
+use super::page::{Page, docs, esc, layout, nav};
 use crate::data::store;
 
 /// 1ページに出す行数（新しい行から）
@@ -19,7 +19,7 @@ pub fn section(root: &Path) -> Result<String> {
     let mut out = String::from("<h2>データ</h2><ul class=\"list\">");
     for ds in datasets {
         out.push_str(&format!(
-            "<li><a href=\"/data/{n}\">{n}</a> <span class=\"badge\">{} 行</span> <span class=\"muted\">{}</span></li>",
+            "<li><a href=\"/data/{n}\">{n}</a> <span class=\"n\">{} 行</span> <span class=\"muted\">{}</span></li>",
             store::row_count(root, &ds)?,
             esc(&ds.summary),
             n = esc(&ds.name),
@@ -76,5 +76,10 @@ pub fn page(root: &Path, name: &str) -> Result<Option<String>> {
         body.push_str("</tr>");
     }
     body.push_str("</tbody></table></div>");
-    Ok(Some(layout(&ds.name, "", &body)))
+    Ok(Some(layout(&Page {
+        title: &ds.name,
+        nav: nav(root, &docs(root)?, "/data", &ds.projects)?,
+        body,
+        ..Page::default()
+    })))
 }

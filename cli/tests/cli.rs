@@ -2151,7 +2151,13 @@ fn serve_shows_projects_and_searches_in_trust_order() {
     assert_eq!(found.status, 200);
     assert!(found.body.contains("関連の強い順"), "{}", found.body);
     assert!(found.body.contains("2026-10-15-d.md") && found.body.contains("2026-10-14-a.md"));
-    assert!(found.body.contains("decision accepted"));
+    assert!(
+        found
+            .body
+            .contains("<span class=\"kind\">決定</span><span class=\"st st-ok\">採用</span>"),
+        "{}",
+        found.body
+    );
     let exact = get(&server, "/search?q=foo&exact=1");
     assert!(
         exact.body.contains("文字列一致・信頼度順"),
@@ -4219,7 +4225,7 @@ fn export_html_writes_a_standalone_page_without_scripts_or_external_loads() {
         !html.contains("src=\"http") && !html.contains("<link"),
         "{html}"
     );
-    assert!(html.contains("<style>") && html.contains(".ikd-seq-grid"));
+    assert!(html.contains("<style>") && html.contains(".ikd-cv"));
     // R5: 図と、説明つきの図の番号
     assert!(html.contains("<div class=\"ikd ikd-seq\">"));
     assert!(html.contains("<figcaption><b>図1</b>呼び出し</figcaption>"));
@@ -4355,7 +4361,7 @@ fn export_html_all_links_pages_relatively_and_applies_the_theme() {
     );
     // R8: テーマは既定のあと。<style> を閉じられない
     let theme = html.find("--accent:#c00").unwrap();
-    assert!(theme > html.find(".ikd-seq-grid").unwrap());
+    assert!(theme > html.find(".ikd-cv").unwrap());
     assert!(!html.contains("</style><script>"));
     let index = f.read(".cache/html/index.html");
     assert!(
@@ -4409,6 +4415,78 @@ fn export_html_needs_exactly_one_target() {
     }
 }
 
+/// 人が読むための画面の形: ナビと目次・最近の更新・種類ごとの関連・月ごとの一覧
+#[test]
+fn serve_pages_have_navigation_contents_and_grouped_lists() {
+    let f = Fixture::new("serve-layout");
+    for day in 10..20 {
+        f.write(
+            &format!("kb/tech/notes/2026/2026-10-{day}-n.md"),
+            &doc(
+                "note",
+                &format!("メモ{day}"),
+                &format!("2026-10-{day}"),
+                "",
+                "本文",
+            ),
+        );
+    }
+    let decision = "## 背景\n\nあ\n\n## 決定\n\nい\n\n## 理由\n\nう";
+    f.write(
+        "kb/tech/decisions/2026-11-02-a.md",
+        &doc(
+            "decision",
+            "\"引用符: つき\"",
+            "2026-11-02",
+            "accepted",
+            decision,
+        ),
+    );
+    f.write(
+        "kb/tech/decisions/2026-10-01-b.md",
+        &doc("decision", "未定の件", "2026-10-01", "proposed", decision),
+    );
+    let server = f.serve();
+
+    let top = get(&server, "/").body;
+    let (recent, projects) = (
+        top.find("最近の更新").unwrap(),
+        top.find("class=\"cards\"").unwrap(),
+    );
+    assert!(recent < projects, "{top}");
+
+    let project = get(&server, "/project/foo").body;
+    assert!(
+        project.contains("<h3 id=\"rel-decision\">決定<span class=\"n\">2 件"),
+        "{project}"
+    );
+    assert!(project.contains("href=\"#rel-note\""));
+    // 5 件だけ出し、残りは折りたたむ
+    assert!(project.contains("<summary>残り 5 件</summary>"));
+
+    let list = get(&server, "/kb/tech/decisions/").body;
+    let (new, old) = (
+        list.find("id=\"m-2026-11\"").unwrap(),
+        list.find("id=\"m-2026-10\"").unwrap(),
+    );
+    assert!(new < old, "{list}");
+    assert!(list.contains(">引用符: つき</a>"), "{list}");
+    assert!(
+        list.contains("<span class=\"st st-open\">案</span>") && !list.contains(">採用</span>")
+    );
+
+    let page = get(&server, "/kb/tech/decisions/2026-11-02-a.md");
+    assert!(
+        page.body.contains("<nav class=\"side\"")
+            && page.body.contains("<a href=\"#理由\">理由</a>")
+    );
+    assert!(
+        page.body
+            .contains("<section class=\"verdict\"><h2 id=\"決定\">")
+    );
+    assert!(!page.body.contains("<script"));
+}
+
 #[test]
 fn serve_renders_diagrams_without_allowing_scripts() {
     let f = Fixture::new("serve-diagrams");
@@ -4416,7 +4494,7 @@ fn serve_renders_diagrams_without_allowing_scripts() {
         "kb/tech/notes/2026/2026-10-14-a.md",
         &NOTE.replace(
             "本文",
-            "```flow\na -> ?b\n  はい: +c\n```\n\n```seq\nA ->> B\n```\n",
+            "```flow\na -> ?b\n  はい: +c\n```\n\n```seq\nA <- B\n```\n",
         ),
     );
     f.write(
@@ -4426,7 +4504,7 @@ fn serve_renders_diagrams_without_allowing_scripts() {
             "取り込んだ資料",
             "2026-10-12",
             "",
-            "```seq\nA ->> B\n```",
+            "```seq\nA <- B\n```",
         ),
     );
     let server = f.serve();
