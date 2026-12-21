@@ -319,6 +319,13 @@ pub fn done(root: &Path, verb: &str, rel: &Path, text: &str) -> Result<()> {
     report(root, rel, text)
 }
 
+/// 人が最初に読む「まとめ」が無い・書きかけなら、書いた直後に知らせる
+pub fn hint_summary(rel: &Path, text: &str) {
+    if let Some(notice) = crate::summary::notice(rel, text) {
+        eprintln!("注意: {notice}（結論・今・あなたがすること、を1行ずつ。書式は kb-format.md）");
+    }
+}
+
 /// Markdown の検証の指摘を表示する
 fn report(root: &Path, rel: &Path, text: &str) -> Result<()> {
     if rel.extension().is_some_and(|ext| ext == "md") {
@@ -330,6 +337,7 @@ fn report(root: &Path, rel: &Path, text: &str) -> Result<()> {
                 writeln!(out, "  - {problem}")?;
             }
         }
+        hint_summary(rel, text);
     }
     Ok(())
 }

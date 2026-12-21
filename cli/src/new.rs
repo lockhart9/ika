@@ -125,6 +125,10 @@ pub fn run(root: &Path, args: Args) -> Result<()> {
     kb::atomic::create_new(&path, &content)?;
     let rel = path.strip_prefix(root).unwrap_or(&path);
     println!("{}", rel.display());
+    // ひな形のままなら、これから書くので知らせない
+    if args.stdin {
+        kb::hint_summary(rel, &content);
+    }
     kb::suggest::after_write(root, rel, &content);
     vcs::commit(
         root,

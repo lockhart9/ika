@@ -36,6 +36,10 @@ status: accepted      # decision と spec のみ必須。decision: proposed | ac
 
 プロダクト固有の資料が増えたら `projects/<name>/` の下に置いてよい（type は内容に合わせる）。
 
+## まとめ
+
+人は先頭だけ読む。最初の節を `## まとめ` にし、`結論`・`今`・`あなたがすること`（無ければ「なし」）を各1行、120字までで書く。README は `結論` の代わりに `何`。追記したらここも直す。insight と source には要らない。
+
 ## 図
 
 流れ・構成・データの形・経緯・案の比較は図にする。言語名つきのコードブロック（` ```seq `・` ```flow ` など。Mermaid は使わない）で書き、記法は [diagrams.md](diagrams.md)。
