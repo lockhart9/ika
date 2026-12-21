@@ -501,6 +501,38 @@ pub fn percent_encode(text: &str) -> String {
     out
 }
 
+/// 種類（`type`）の並びと呼び名。一覧はどこでもこの順にする
+pub const KINDS: [(&str, &str); 6] = [
+    ("spec", "要件書"),
+    ("decision", "決定"),
+    ("insight", "知見"),
+    ("project", "プロダクト概要"),
+    ("note", "ノート"),
+    ("source", "取り込んだ資料"),
+];
+
+pub fn kind_label(kind: &str) -> &str {
+    KINDS
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map_or(kind, |(_, label)| label)
+}
+
+/// 状態（`status`）の呼び名と、札の色（class の `st-<色>`）
+pub fn status_label(status: &str) -> (&str, &'static str) {
+    match status {
+        "draft" => ("下書き", "open"),
+        "proposed" => ("案", "open"),
+        "approved" => ("承認済み", "ok"),
+        "accepted" => ("採用", "ok"),
+        "done" => ("実装済み", "ok"),
+        "superseded" => ("覆された", "ended"),
+        "rejected" => ("却下", "ended"),
+        "dropped" => ("中止", "ended"),
+        other => (other, ""),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -550,7 +582,7 @@ mod tests {
 
     #[test]
     fn reports_diagram_errors_with_lines_of_the_text_and_shows_the_source() {
-        let out = render("# t\n\n```seq\nA -> B: ok\nA ->> B\n```\n");
+        let out = render("# t\n\n```seq\nA -> B: ok\nA <- B\n```\n");
         assert_eq!(out.errors.len(), 1);
         assert_eq!(out.errors[0].line, 5);
         assert!(out.errors[0].message.starts_with("図（seq）: "));
@@ -560,13 +592,13 @@ mod tests {
             out.html
         );
         assert!(out.html.contains("5行目: "));
-        assert!(out.html.contains("A -&gt;&gt; B"));
+        assert!(out.html.contains("A &lt;- B"));
     }
 
     #[test]
     fn leaves_diagram_blocks_as_code_when_disabled() {
         let out = markdown(
-            "```seq\nA ->> B\n```\n",
+            "```seq\nA <- B\n```\n",
             &RenderOptions {
                 link: &same,
                 diagrams: false,

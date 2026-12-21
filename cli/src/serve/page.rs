@@ -9,8 +9,10 @@ use super::highlight;
 use super::http::{Request, percent_decode, percent_encode};
 use crate::kb::{self, fts, search};
 use crate::registry::{self, Project};
-use crate::render::{self, Href, RenderOptions, is_web_url};
-use crate::{check, frontmatter, project};
+use crate::render::{
+    self, Href, KINDS, RenderOptions, Rendered, is_web_url, kind_label, status_label,
+};
+use crate::{check, frontmatter};
 
 pub use crate::render::esc;
 
@@ -18,62 +20,7 @@ pub use crate::render::esc;
 const FONT_CSS_URL: &str =
     "https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap";
 
-const CSS: &str = r#"
-/* 色は ika-diagram の変数（ika export html と同じ）を使う。ライト・ダークもそちらで切り替わる */
-:root { --bg:var(--paper); --fg:var(--ink); --muted:var(--ink-2); --soft:var(--raise); --link:var(--accent); }
-* { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--fg); letter-spacing:.01em;
-  font:17px/1.9 "Noto Sans JP", -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", "Segoe UI", sans-serif; }
-code, pre { font-family:ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans Mono", monospace; letter-spacing:0; }
-a { color:var(--link); text-decoration:none; } a:hover { text-decoration:underline; }
-header { border-bottom:1px solid var(--line); background:var(--soft); }
-header .bar { max-width:52rem; margin:0 auto; padding:.6rem 1rem; display:flex; gap:1rem; align-items:center; }
-header .logo { font-weight:700; color:var(--fg); }
-header form { margin-left:auto; display:flex; gap:.4rem; }
-input, select, button { font:inherit; padding:.25rem .5rem; border:1px solid var(--line); border-radius:6px;
-  background:var(--bg); color:var(--fg); }
-main { max-width:52rem; margin:0 auto; padding:1rem 1rem 4rem; }
-h1, h2, h3 { font-weight:700; line-height:1.45; font-feature-settings:"palt"; }
-h1 { font-size:1.75rem; margin:1.2rem 0 .5rem; } h2 { font-size:1.35rem; margin:2.2rem 0 .6rem; border-bottom:1px solid var(--line); padding-bottom:.25rem; }
-h3 { font-size:1.12rem; margin:1.6rem 0 .4rem; }
-article { max-width:46rem; line-break:strict; overflow-wrap:anywhere; text-wrap:pretty; }
-article p { margin:1em 0; } article li { margin:.3em 0; } article h2:first-child { margin-top:1rem; }
-.crumbs, .meta, .muted { color:var(--muted); font-size:.88rem; line-height:1.7; }
-.badge { display:inline-block; padding:0 .5rem; border-radius:1rem; font-size:.78rem; border:1px solid var(--line); background:var(--soft); margin-right:.3rem; }
-.badge.decision { border-color:var(--accent); color:var(--accent); }
-.badge.insight { border-color:var(--link); color:var(--link); }
-.badge.spec { border-color:var(--accent); }
-ul.list { list-style:none; padding:0; margin:.5rem 0; }
-ul.list li { padding:.35rem 0; border-bottom:1px solid var(--line); }
-ul.list .path { display:block; color:var(--muted); font-size:.8rem; word-break:break-all; }
-.snippet { color:var(--muted); font-size:.85rem; margin:.1rem 0 0 1rem; word-break:break-all; }
-article pre { background:var(--soft); border:1px solid var(--line); border-radius:6px; padding:.8rem; overflow-x:auto; }
-article code { background:var(--soft); padding:.1rem .3rem; border-radius:4px; font-size:.9em; }
-article pre code { background:none; padding:0; }
-article table { border-collapse:collapse; display:block; overflow-x:auto; width:max-content;
-  max-width:min(calc(50vw + 23rem), calc(100vw - 2.5rem), 84rem); font-size:.9rem; line-height:1.65; }
-article th, article td { border:1px solid var(--line); padding:.3rem .7rem; vertical-align:top; overflow-wrap:break-word; }
-article th { background:var(--soft); text-align:left; white-space:nowrap; }
-.data { overflow-x:auto; width:min(96vw, 90rem); position:relative; left:50%; transform:translateX(-50%); padding:0 .5rem; }
-.data table { border-collapse:collapse; font-size:.85rem; line-height:1.6; }
-.data th, .data td { border:1px solid var(--line); padding:.25rem .6rem; vertical-align:top; overflow-wrap:normal; word-break:normal; }
-.data td { max-width:30rem; }
-.data th { position:sticky; top:0; background:var(--soft); text-align:left; white-space:nowrap; }
-.data tbody tr:nth-child(even) { background:var(--soft); }
-.tags { display:flex; flex-wrap:wrap; gap:.4rem .45rem; list-style:none; padding:0; margin:.6rem 0 1rem; }
-.tags a { display:inline-block; padding:0 .65rem; border:1px solid var(--line); border-radius:1rem; background:var(--soft); font-size:.88rem; line-height:1.9; }
-.tags a:hover { border-color:var(--link); text-decoration:none; }
-.tags .n { color:var(--muted); font-size:.78rem; margin-left:.35rem; }
-article blockquote { margin:1rem 0; padding:0 1rem; color:var(--muted); border-left:4px solid var(--line); }
-article img { max-width:100%; }
-.card { border:1px solid var(--line); border-radius:8px; padding:.6rem 1rem; background:var(--soft); margin:.6rem 0; }
-/* 検索語のハイライト。ダークでも読めるよう文字色も固定する */
-mark { background:#ffe45c; color:#1f1f1f; border-radius:2px; padding:0 .08em; }
-mark#ika-hl { scroll-margin-top:30vh; }
-.hl-note { margin:.4rem 0 0; }
-form.search { display:flex; flex-wrap:wrap; gap:.4rem; margin:.6rem 0 1rem; }
-@media (max-width:40rem) { header .bar { flex-wrap:wrap; } header form { margin-left:0; width:100%; } header input[name=q] { flex:1; } }
-"#;
+const CSS: &str = include_str!("style.css");
 
 /// ルートからの相対パス（`kb/...`）のページの URL
 fn kb_url(rel: &Path) -> String {
@@ -85,45 +32,110 @@ pub(super) fn search_url(key: &str, value: &str) -> String {
     format!("/search?{key}={}", percent_encode(value))
 }
 
+/// 1ページ分の材料。左のナビ・右の目次と組み合わせて [`layout`] が HTML にする
+#[derive(Default)]
+pub(super) struct Page<'a> {
+    pub title: &'a str,
+    /// ヘッダーの検索欄に入れておく語
+    pub query: &'a str,
+    /// [`nav`] の結果。空なら出さない
+    pub nav: String,
+    pub toc: Vec<Toc>,
+    pub body: String,
+}
+
+/// 目次の1行
+pub(super) struct Toc {
+    pub id: String,
+    pub text: String,
+    /// 一段下げる
+    pub sub: bool,
+}
+
+impl Toc {
+    pub fn new(id: &str, text: &str) -> Self {
+        Toc {
+            id: id.to_string(),
+            text: text.to_string(),
+            sub: false,
+        }
+    }
+}
+
+/// 狭い画面での開閉は、JavaScript を使わずチェックボックスで行う。
 /// Web フォントの `<link>` は本文のあとに置く。head に置くと、CDN に届かない（オフライン・遅い）ときに
 /// 表示が止まるが、末尾なら本文は先にシステムフォントで描かれ、読み込めたときだけ差し替わる
-pub(super) fn layout(title: &str, query: &str, body: &str) -> String {
+pub(super) fn layout(page: &Page) -> String {
+    let mut class = String::from("page");
+    let mut menu = String::new();
+    let mut nav = String::new();
+    if !page.nav.is_empty() {
+        class.push_str(" has-nav");
+        menu = "<label class=\"menu\" for=\"nav-open\">メニュー</label>".into();
+        nav = format!(
+            "<input class=\"toggle\" type=\"checkbox\" id=\"nav-open\" aria-label=\"メニューを開く\">\
+             <nav class=\"side\" aria-label=\"KB\">{}</nav>",
+            page.nav
+        );
+    }
+    let mut toc = String::new();
+    // 1つしか無い目次は役に立たない
+    if page.toc.len() > 1 {
+        class.push_str(" has-toc");
+        let items: String = page
+            .toc
+            .iter()
+            .map(|t| {
+                format!(
+                    "<li{}><a href=\"#{}\">{}</a></li>",
+                    if t.sub { " class=\"sub\"" } else { "" },
+                    esc(&t.id),
+                    esc(&t.text)
+                )
+            })
+            .collect();
+        toc = format!(
+            "<div class=\"toc-box\"><input class=\"toggle\" type=\"checkbox\" id=\"toc-open\" aria-label=\"目次を開く\">\
+             <label class=\"toc-label\" for=\"toc-open\">目次</label>\
+             <nav class=\"toc\" aria-label=\"目次\"><ol>{items}</ol></nav></div>"
+        );
+    }
     format!(
         "<!doctype html><html lang=\"ja\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <title>{}</title><style>{}{}{CSS}</style></head><body>\
-         <header><div class=\"bar\"><a class=\"logo\" href=\"/\">ika</a><a href=\"/tags\">タグ</a>\
+         <header><div class=\"bar\">{menu}<a class=\"logo\" href=\"/\">ika</a><a href=\"/tags\">タグ</a>\
          <form action=\"/search\" method=\"get\"><input name=\"q\" value=\"{}\" placeholder=\"KB を検索\" size=\"22\">\
-         <button>検索</button></form></div></header><main>{body}</main>\
+         <button>検索</button></form></div></header>\
+         <div class=\"{class}\">{nav}{toc}<main>{}</main></div>\
          <link rel=\"stylesheet\" href=\"{FONT_CSS_URL}\"></body></html>",
-        esc(title),
+        esc(page.title),
         ika_diagram::CSS,
         render::CALLOUT_CSS,
-        esc(query)
+        esc(page.query),
+        page.body
     )
 }
 
 pub fn error(status: u16, message: &str) -> String {
-    layout(
-        &format!("{status}"),
-        "",
-        &format!(
+    layout(&Page {
+        title: &status.to_string(),
+        body: format!(
             "<h1>{status}</h1><p>{}</p><p><a href=\"/\">トップへ</a></p>",
             esc(message)
         ),
-    )
+        ..Page::default()
+    })
 }
 
-fn badge(kind: &str, status: &str) -> String {
-    if kind.is_empty() {
+/// 種類と状態の札。採用済み・実装済みは当たり前の状態なので、一覧では出さない（`all` なら出す）
+fn status_chip(kind: &str, status: &str, all: bool) -> String {
+    let settled = matches!(status, "accepted" | "done");
+    if status.is_empty() || !search::has_status(kind) || (settled && !all) {
         return String::new();
     }
-    let label = if status.is_empty() || !crate::kb::search::has_status(kind) {
-        kind.to_string()
-    } else {
-        format!("{kind} {status}")
-    };
-    format!("<span class=\"badge {}\">{}</span>", esc(kind), esc(&label))
+    let (label, tone) = status_label(status);
+    format!("<span class=\"st st-{tone}\">{}</span>", esc(label))
 }
 
 /// kb/ 配下の Markdown 1件分の見出し情報
@@ -134,6 +146,7 @@ pub(super) struct Doc {
     pub date: String,
     pub status: String,
     pub tags: Vec<String>,
+    pub projects: Vec<String>,
 }
 
 pub(super) fn docs(root: &Path) -> Result<Vec<Doc>> {
@@ -147,6 +160,12 @@ pub(super) fn docs(root: &Path) -> Result<Vec<Doc>> {
         };
         let fields = frontmatter::parse(&text).ok().flatten().unwrap_or_default();
         let field = |key: &str| fields.get(key).cloned().unwrap_or_default();
+        let list = |key: &str| {
+            fields
+                .get(key)
+                .and_then(|v| frontmatter::list(v).ok())
+                .unwrap_or_default()
+        };
         let rel = file.strip_prefix(root).unwrap_or(&file).to_path_buf();
         let title = Some(field("title"))
             .filter(|t| !t.is_empty())
@@ -156,79 +175,193 @@ pub(super) fn docs(root: &Path) -> Result<Vec<Doc>> {
             kind: field("type"),
             date: field("date"),
             status: field("status"),
-            tags: fields
-                .get("tags")
-                .and_then(|v| frontmatter::list(v).ok())
-                .unwrap_or_default(),
+            tags: list("tags"),
+            projects: list("projects"),
             rel,
         });
     }
     Ok(docs)
 }
 
-pub(super) fn doc_item(doc: &Doc) -> String {
+/// 新しい日付が先、同じ日付はパスの順
+pub(super) fn newest_first(docs: &mut [&Doc]) {
+    docs.sort_by(|a, b| {
+        (std::cmp::Reverse(&a.date), &a.rel).cmp(&(std::cmp::Reverse(&b.date), &b.rel))
+    });
+}
+
+/// 一覧の1行。日付・題・状態の列をそろえる。ファイルのパスは題に重ねたときに出す
+pub(super) fn doc_item(doc: &Doc, show_kind: bool) -> String {
+    let kind = if show_kind && !doc.kind.is_empty() {
+        format!(
+            " <span class=\"kind\">{}</span>",
+            esc(kind_label(&doc.kind))
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "<li>{}<a href=\"{}\">{}</a> <span class=\"muted\">{}</span><span class=\"path\">{}</span></li>",
-        badge(&doc.kind, &doc.status),
-        kb_url(&doc.rel),
-        esc(&doc.title),
+        "<li><time>{}</time><span class=\"what\"><a href=\"{}\" title=\"{}\">{}</a>{kind}</span>{}</li>",
         esc(&doc.date),
-        esc(&doc.rel.to_string_lossy())
+        kb_url(&doc.rel),
+        esc(&doc.rel.to_string_lossy()),
+        esc(&doc.title),
+        status_chip(&doc.kind, &doc.status, false),
     )
+}
+
+pub(super) fn doc_list(docs: &[&Doc], show_kind: bool) -> String {
+    let dated = docs.iter().any(|d| !d.date.is_empty());
+    let items: String = docs.iter().map(|d| doc_item(d, show_kind)).collect();
+    format!(
+        "<ul class=\"docs{}\">{items}</ul>",
+        if dated { "" } else { " undated" }
+    )
+}
+
+/// 先頭の `limit` 件だけを出し、残りは折りたたむ
+pub(super) fn folded_list(docs: &[&Doc], limit: usize, show_kind: bool) -> String {
+    // 残りが1・2件なら、開く手間をかけさせない
+    if docs.len() <= limit + 2 {
+        return doc_list(docs, show_kind);
+    }
+    format!(
+        "{}<details class=\"more\"><summary>残り {} 件</summary>{}</details>",
+        doc_list(&docs[..limit], show_kind),
+        docs.len() - limit,
+        doc_list(&docs[limit..], show_kind)
+    )
+}
+
+/// プロダクトを、関係するページの最終更新日が新しい順に並べる
+fn projects_by_update(root: &Path, docs: &[Doc]) -> Result<Vec<(Project, String)>> {
+    let mut projects: Vec<(Project, String)> = registry::projects(root)?
+        .into_iter()
+        .map(|p| {
+            let last = docs
+                .iter()
+                .filter(|d| d.projects.contains(&p.name))
+                .map(|d| d.date.as_str())
+                .max()
+                .unwrap_or("")
+                .to_string();
+            (p, last)
+        })
+        .collect();
+    projects.sort_by(|a, b| b.1.cmp(&a.1));
+    Ok(projects)
+}
+
+/// 領域の中の、決定・知見・ノートの置き場所
+const SHELVES: [(&str, &str); 3] = [
+    ("decisions", "決定"),
+    ("insights", "知見"),
+    ("notes", "ノート"),
+];
+
+/// 左のナビ。`here` は開いているページの URL、`projects` は開いているページに関係するプロダクト
+pub(super) fn nav(root: &Path, docs: &[Doc], here: &str, projects: &[String]) -> Result<String> {
+    let link = |url: &str, text: &str, current: bool, class: &str| {
+        format!(
+            "<li{class}><a href=\"{}\"{}>{}</a></li>",
+            esc(url),
+            if current {
+                " aria-current=\"true\""
+            } else {
+                ""
+            },
+            esc(text)
+        )
+    };
+    let mut out = String::from("<h2>領域</h2><ul>");
+    for d in registry::domains(root)? {
+        let url = format!("/kb/{}/", d.name);
+        out.push_str(&link(&url, &d.name, here == url, ""));
+        for (dir, label) in SHELVES {
+            let shelf = Path::new("kb").join(&d.name).join(dir);
+            if docs.iter().any(|doc| doc.rel.starts_with(&shelf)) {
+                let url = format!("{}/", kb_url(&shelf));
+                out.push_str(&link(&url, label, here.starts_with(&url), " class=\"sub\""));
+            }
+        }
+    }
+    out.push_str("</ul><h2>プロダクト</h2><ul>");
+    for (p, _) in projects_by_update(root, docs)? {
+        let url = format!("/project/{}", p.name);
+        let current = here == url || projects.contains(&p.name);
+        out.push_str(&link(&url, &p.name, current, ""));
+    }
+    out.push_str("</ul>");
+    Ok(out)
 }
 
 // ---- トップ ----
 
+/// トップに出す「最近の更新」の件数
+const RECENT: usize = 12;
+
 pub fn index(root: &Path) -> Result<String> {
     let docs = docs(root)?;
-    let mut body = String::from("<h1>ika</h1>");
+    // 概要はすぐ下のカードにあり、history.md は古い行の移し先なので、更新として出さない
+    let mut recent: Vec<&Doc> = docs
+        .iter()
+        .filter(|d| !matches!(d.kind.as_str(), "source" | "project"))
+        .filter(|d| !d.rel.ends_with("history.md"))
+        .collect();
+    newest_first(&mut recent);
+    recent.truncate(RECENT);
+    let mut body = format!(
+        "<h1 class=\"sr\">ika</h1><h2 id=\"recent\">最近の更新</h2>{}",
+        doc_list(&recent, true)
+    );
 
-    body.push_str("<h2>プロダクト</h2><ul class=\"list\">");
-    for p in registry::projects(root)? {
-        body.push_str(&format!(
-            "<li><a href=\"/project/{}\">{}</a> <span class=\"badge\">{}</span> <span class=\"muted\">{}</span></li>",
-            esc(&p.name),
-            esc(&p.name),
-            esc(&p.status),
-            esc(&p.summary)
-        ));
-    }
-    body.push_str("</ul><h2>領域</h2><ul class=\"list\">");
-    for d in registry::domains(root)? {
-        let count = |kind_dir: &str| {
-            docs.iter()
-                .filter(|doc| {
-                    let mut parts = doc.rel.iter();
-                    parts.next();
-                    parts.next().is_some_and(|p| p.to_string_lossy() == d.name)
-                        && parts
-                            .next()
-                            .is_some_and(|p| p.to_string_lossy() == kind_dir)
-                })
-                .count()
+    body.push_str("<h2 id=\"projects\">プロダクト</h2><ul class=\"cards\">");
+    for (p, last) in projects_by_update(root, &docs)? {
+        // 動いているのが当たり前なので、そうでないものだけ状態を出す
+        let status = if p.status == "active" {
+            String::new()
+        } else {
+            format!("<span class=\"st\">{}</span>", esc(&p.status))
         };
         body.push_str(&format!(
-            "<li><a href=\"/kb/{n}/\">{n}</a> <span class=\"muted\">{} · 決定 {} · 知見 {} · ノート {}</span></li>",
+            "<li><a href=\"/project/{n}\"><b>{n}</b>{status}<time>{}</time><span>{}</span></a></li>",
+            esc(&last),
+            esc(&p.summary),
+            n = esc(&p.name),
+        ));
+    }
+    body.push_str("</ul><h2 id=\"domains\">領域</h2><ul class=\"list\">");
+    for d in registry::domains(root)? {
+        let counts: String = SHELVES
+            .iter()
+            .map(|(dir, label)| {
+                let shelf = Path::new("kb").join(&d.name).join(dir);
+                let count = docs
+                    .iter()
+                    .filter(|doc| doc.rel.starts_with(&shelf))
+                    .count();
+                if count == 0 {
+                    format!(" · {label} 0")
+                } else {
+                    format!(" · <a href=\"{}/\">{label} {count}</a>", kb_url(&shelf))
+                }
+            })
+            .collect();
+        body.push_str(&format!(
+            "<li><a href=\"/kb/{n}/\">{n}</a> <span class=\"muted\">{}{counts}</span></li>",
             esc(&d.summary),
-            count("decisions"),
-            count("insights"),
-            count("notes"),
             n = esc(&d.name),
         ));
     }
     body.push_str("</ul>");
     body.push_str(&super::datasets::section(root)?);
     body.push_str(&super::tags::section(&docs));
-    body.push_str("<h2>最近の更新</h2><ul class=\"list\">");
-    let mut recent: Vec<_> = docs.iter().collect();
-    recent.sort_by(|a, b| {
-        (std::cmp::Reverse(&a.date), &a.rel).cmp(&(std::cmp::Reverse(&b.date), &b.rel))
-    });
-    for doc in recent.into_iter().take(15) {
-        body.push_str(&doc_item(doc));
-    }
-    body.push_str("</ul>");
-    Ok(layout("ika", "", &body))
+    Ok(layout(&Page {
+        title: "ika",
+        nav: nav(root, &docs, "/", &[])?,
+        body,
+        ..Page::default()
+    }))
 }
 
 // ---- ディレクトリ ----
@@ -254,63 +387,101 @@ fn crumbs(rel: &Path) -> String {
     out
 }
 
+/// ディレクトリの見出し。決まった置き場所は日本語にする
+fn directory_title(rel: &Path) -> String {
+    let name = |p: &Path| {
+        p.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let last = name(rel);
+    match last.as_str() {
+        "decisions" => "決定".into(),
+        "insights" => "知見".into(),
+        "notes" => "ノート".into(),
+        "specs" => "要件書".into(),
+        "sources" => "取り込んだ資料".into(),
+        year if rel.parent().is_some_and(|p| name(p) == "notes") => format!("ノート {year}"),
+        _ => format!("{}/", rel.to_string_lossy()),
+    }
+}
+
 pub fn directory(root: &Path, rel: &Path) -> Result<String> {
-    let abs = root.join(rel);
     let mut dirs = Vec::new();
-    let mut files = Vec::new();
-    for entry in fs::read_dir(&abs)? {
+    for entry in fs::read_dir(root.join(rel))? {
         let entry = entry?;
-        let kind = entry.file_type()?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if kind.is_symlink() || name.starts_with('.') {
-            continue;
-        }
-        if kind.is_dir() {
+        // シンボリックリンクは辿らない（file_type はリンク自身の種類を返す）
+        if entry.file_type()?.is_dir() && !name.starts_with('.') {
             dirs.push(name);
-        } else if name.ends_with(".md") {
-            files.push(name);
         }
     }
     dirs.sort();
-    files.sort();
-    // 日付つきのファイル名（YYYY-MM-DD-…）は新しい順
-    if files.iter().all(|f| {
-        f.as_bytes().get(4) == Some(&b'-') && f.as_bytes()[..4].iter().all(u8::is_ascii_digit)
-    }) {
-        files.reverse();
+    let all = docs(root)?;
+    let mut files: Vec<&Doc> = all.iter().filter(|d| d.rel.parent() == Some(rel)).collect();
+    // 日付つきのファイル名（YYYY-MM-DD-…）が並ぶ置き場所は、新しい順にして月ごとに区切る。
+    // 日付は表示しているもの（フロントマター）を使い、無ければファイル名から取る
+    let day = |d: &Doc| -> Option<String> {
+        let name = d.rel.file_name()?.to_string_lossy().into_owned();
+        let head = name.get(..10)?;
+        let shaped = |text: &str| {
+            text.len() == 10
+                && text.bytes().enumerate().all(|(i, b)| match i {
+                    4 | 7 => b == b'-',
+                    _ => b.is_ascii_digit(),
+                })
+        };
+        let day = if shaped(&d.date) { &d.date } else { head };
+        shaped(head).then(|| day.to_string())
+    };
+    let month = |d: &Doc| day(d).map(|day| day[..7].to_string());
+    let dated = files.iter().all(|d| day(d).is_some());
+    if dated {
+        files.sort_by(|a, b| (day(b), &b.rel).cmp(&(day(a), &a.rel)));
     }
 
-    let mut body = format!(
-        "{}<h1>{}/</h1><ul class=\"list\">",
-        crumbs(rel),
-        esc(&rel.to_string_lossy())
-    );
-    for name in dirs {
-        body.push_str(&format!(
-            "<li><a href=\"{}/\">{}/</a></li>",
-            kb_url(&rel.join(&name)),
-            esc(&name)
-        ));
+    let mut body = format!("{}<h1>{}</h1>", crumbs(rel), esc(&directory_title(rel)));
+    if !dirs.is_empty() {
+        body.push_str("<ul class=\"list\">");
+        for name in dirs {
+            let inside = rel.join(&name);
+            let count = all.iter().filter(|d| d.rel.starts_with(&inside)).count();
+            body.push_str(&format!(
+                "<li><a href=\"{}/\">{}/</a> <span class=\"muted\">{count} 件</span></li>",
+                kb_url(&inside),
+                esc(&name)
+            ));
+        }
+        body.push_str("</ul>");
     }
-    for name in files {
-        let file_rel = rel.join(&name);
-        let text = fs::read_to_string(root.join(&file_rel)).unwrap_or_default();
-        let fields = frontmatter::parse(&text).ok().flatten().unwrap_or_default();
-        let field = |key: &str| fields.get(key).cloned().unwrap_or_default();
-        let title = Some(field("title"))
-            .filter(|t| !t.is_empty())
-            .unwrap_or_else(|| name.clone());
+    let mut toc = Vec::new();
+    let kinds_differ = files.windows(2).any(|w| w[0].kind != w[1].kind);
+    if dated && !files.is_empty() {
         body.push_str(&format!(
-            "<li>{}<a href=\"{}\">{}</a> <span class=\"muted\">{}</span><span class=\"path\">{}</span></li>",
-            badge(&field("type"), &field("status")),
-            kb_url(&file_rel),
-            esc(&title),
-            esc(&field("date")),
-            esc(&name)
+            "<p class=\"muted\">{} 件・新しい順</p>",
+            files.len()
         ));
+        for group in files.chunk_by(|a, b| month(a) == month(b)) {
+            let month = month(group[0]).expect("dated");
+            let id = format!("m-{month}");
+            body.push_str(&format!(
+                "<h2 class=\"month\" id=\"{id}\">{month}<span class=\"n\">{} 件</span></h2>{}",
+                group.len(),
+                doc_list(group, kinds_differ)
+            ));
+            toc.push(Toc::new(&id, &format!("{month}（{}）", group.len())));
+        }
+    } else if !files.is_empty() {
+        body.push_str(&doc_list(&files, kinds_differ));
     }
-    body.push_str("</ul>");
-    Ok(layout(&rel.to_string_lossy(), "", &body))
+    Ok(layout(&Page {
+        title: &rel.to_string_lossy(),
+        nav: nav(root, &all, &format!("{}/", kb_url(rel)), &[])?,
+        toc,
+        body,
+        ..Page::default()
+    }))
 }
 
 // ---- Markdown ----
@@ -359,7 +530,7 @@ fn resolve_link(url: &str, doc: &Path) -> String {
 
 /// Markdown を HTML にする（[`render::markdown`]）。相対リンクは `doc`（元のファイル）を基準に解決する。
 /// 図の記法の誤りは、その場所に理由を表示する（取り込んだ資料の図は展開しない）
-pub fn markdown(text: &str, doc: &Path) -> String {
+pub fn markdown(text: &str, doc: &Path) -> Rendered {
     let link = |_kind, url: &str| Href::Url(resolve_link(url, doc));
     render::markdown(
         text,
@@ -370,7 +541,36 @@ pub fn markdown(text: &str, doc: &Path) -> String {
             heading_shift: 0,
         },
     )
-    .html
+}
+
+/// 本文の見出し（h2・h3）から作る目次
+fn toc_of(rendered: &Rendered) -> Vec<Toc> {
+    rendered
+        .headings
+        .iter()
+        .filter(|h| matches!(h.level, 2 | 3))
+        .map(|h| Toc {
+            id: h.id.clone(),
+            text: h.text.clone(),
+            sub: h.level == 3,
+        })
+        .collect()
+}
+
+/// 決定のページで、「決定」の節（次の h2 まで）を枠で囲んで目立たせる
+fn frame_verdict(article: &str) -> String {
+    let Some(start) = article.find("<h2 id=\"決定\">") else {
+        return article.to_string();
+    };
+    let end = article[start + 1..]
+        .find("<h2 ")
+        .map_or(article.len(), |i| start + 1 + i);
+    format!(
+        "{}<section class=\"verdict\">{}</section>{}",
+        &article[..start],
+        &article[start..end],
+        &article[end..]
+    )
 }
 
 /// `needles` があれば（検索結果から開いたとき）、見出しと本文の一致をハイライトする
@@ -387,11 +587,20 @@ pub fn markdown_page(root: &Path, rel: &Path, text: &str, needles: &[String]) ->
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| rel.file_name().unwrap_or_default().to_string_lossy().into());
 
-    let mut meta = vec![badge(&field("type"), &field("status")), esc(&field("date"))];
+    let kind = field("type");
+    let mut meta = vec![format!(
+        "<span class=\"kind\">{}</span>{}",
+        esc(kind_label(&kind)),
+        status_chip(&kind, &field("status"), true)
+    )];
+    if !field("date").is_empty() {
+        meta.push(esc(&field("date")));
+    }
     if let Some(label) = crate::kb::review::label_of(&fields) {
         meta.push(esc(&label));
     }
-    let projects: Vec<_> = list("projects")
+    let related = list("projects");
+    let projects: Vec<_> = related
         .iter()
         .map(|p| format!("<a href=\"/project/{}\">{}</a>", esc(p), esc(p)))
         .collect();
@@ -412,7 +621,13 @@ pub fn markdown_page(root: &Path, rel: &Path, text: &str, needles: &[String]) ->
         meta.push(format!("出典: {}", esc(&source)));
     }
 
-    let article = markdown(frontmatter::body(text), rel);
+    let rendered = markdown(frontmatter::body(text), rel);
+    let mut toc = toc_of(&rendered);
+    let article = if kind == "decision" {
+        frame_verdict(&rendered.html)
+    } else {
+        rendered.html
+    };
     let mut body = if needles.is_empty() {
         format!(
             "{}<h1>{}</h1><div class=\"meta\">{}</div><article>{article}</article>",
@@ -441,18 +656,25 @@ pub fn markdown_page(root: &Path, rel: &Path, text: &str, needles: &[String]) ->
         )
     };
 
+    let all = docs(root)?;
     let referrers = kb::inbound(root, rel)?;
-    if !referrers.is_empty() {
-        body.push_str("<h2>このページへのリンク</h2><ul class=\"list\">");
-        let all = docs(root)?;
-        for referrer in referrers {
-            if let Some(doc) = all.iter().find(|d| d.rel == referrer) {
-                body.push_str(&doc_item(doc));
-            }
-        }
-        body.push_str("</ul>");
+    let mut linked: Vec<&Doc> = all.iter().filter(|d| referrers.contains(&d.rel)).collect();
+    if !linked.is_empty() {
+        newest_first(&mut linked);
+        body.push_str(&format!(
+            "<h2 id=\"linked-from\">このページへのリンク<span class=\"n\">{} 件</span></h2>{}",
+            linked.len(),
+            folded_list(&linked, 8, true)
+        ));
+        toc.push(Toc::new("linked-from", "このページへのリンク"));
     }
-    Ok(layout(&title, "", &body))
+    Ok(layout(&Page {
+        title: &title,
+        nav: nav(root, &all, &kb_url(rel), &related)?,
+        toc,
+        body,
+        ..Page::default()
+    }))
 }
 
 // ---- プロダクト ----
@@ -462,47 +684,91 @@ pub fn project_page(root: &Path, name: &str) -> Result<Option<String>> {
     let Some(p): Option<&Project> = projects.iter().find(|p| p.name == name) else {
         return Ok(None);
     };
-    let mut meta = vec![format!("<span class=\"badge\">{}</span>", esc(&p.status))];
-    if !p.path.is_empty() {
-        meta.push(format!("<code>{}</code>", esc(&p.path)));
+    let mut meta = Vec::new();
+    if p.status != "active" {
+        meta.push(format!("<span class=\"st\">{}</span>", esc(&p.status)));
     }
     if is_web_url(&p.url) {
         meta.push(format!("<a href=\"{0}\">{0}</a>", esc(&p.url)));
     }
+    if !p.path.is_empty() {
+        meta.push(format!("<code>{}</code>", esc(&p.path)));
+    }
+
+    let readme = registry::readme_path(root, name);
+    let readme_rel = readme.strip_prefix(root).unwrap_or(&readme).to_path_buf();
+    let all = docs(root)?;
+    let mut related: Vec<&Doc> = all
+        .iter()
+        .filter(|d| d.rel != readme_rel && d.projects.iter().any(|x| x == name))
+        .collect();
+    newest_first(&mut related);
+    // 種類ごとに分ける。ここにない種類は「その他」
+    let known = |kind: &str| KINDS.iter().any(|(k, _)| *k == kind);
+    let mut groups: Vec<(&str, &str, Vec<&Doc>)> = KINDS
+        .iter()
+        .map(|(kind, label)| {
+            let inside = related.iter().copied().filter(|d| d.kind == *kind);
+            (*kind, *label, inside.collect())
+        })
+        .collect();
+    let others = related.iter().copied().filter(|d| !known(&d.kind));
+    groups.push(("other", "その他", others.collect()));
+    groups.retain(|(_, _, inside)| !inside.is_empty());
+
+    let jumps: String = groups
+        .iter()
+        .map(|(kind, label, inside)| {
+            format!(
+                "<li><a href=\"#rel-{kind}\">{label}<span class=\"n\">{}</span></a></li>",
+                inside.len()
+            )
+        })
+        .collect();
     let mut body = format!(
-        "<h1>{}</h1><div class=\"muted\">{}</div><div class=\"meta\">{}</div>",
+        "<h1>{}</h1><p class=\"lede\">{}</p><div class=\"meta\">{}</div>",
         esc(&p.name),
         esc(&p.summary),
         meta.join(" · ")
     );
+    if !jumps.is_empty() {
+        body.push_str(&format!("<ul class=\"tags jumps\">{jumps}</ul>"));
+    }
 
-    let readme = registry::readme_path(root, name);
+    let mut toc = Vec::new();
     if let Ok(text) = fs::read_to_string(&readme) {
-        let rel = readme.strip_prefix(root).unwrap_or(&readme);
+        let rendered = markdown(frontmatter::body(&text), &readme_rel);
+        toc = toc_of(&rendered);
         body.push_str(&format!(
-            "<h2>概要 <a class=\"muted\" href=\"{}\">README</a></h2><article>{}</article>",
-            kb_url(rel),
-            markdown(frontmatter::body(&text), rel)
+            "<h2 id=\"readme\">概要 <a class=\"muted\" href=\"{}\">README</a></h2><article>{}</article>",
+            kb_url(&readme_rel),
+            rendered.html
         ));
     }
 
-    let related = project::related(root, name)?;
-    body.push_str(&format!(
-        "<h2>関連（{} 件）</h2><ul class=\"list\">",
-        related.len()
-    ));
-    for item in &related {
+    body.push_str(&format!("<h2 id=\"rel\">関連（{} 件）</h2>", related.len()));
+    toc.push(Toc::new("rel", "関連ページ"));
+    for (kind, label, inside) in &groups {
         body.push_str(&format!(
-            "<li>{}<a href=\"{}\">{}</a> <span class=\"muted\">{}</span><span class=\"path\">{}</span></li>",
-            badge(&item.kind, &item.status),
-            kb_url(&item.rel),
-            esc(&item.title),
-            esc(&item.date),
-            esc(&item.rel.to_string_lossy())
+            "<h3 id=\"rel-{kind}\">{label}<span class=\"n\">{} 件</span></h3>{}",
+            inside.len(),
+            folded_list(inside, 5, false)
         ));
+        toc.push(Toc {
+            sub: true,
+            ..Toc::new(
+                &format!("rel-{kind}"),
+                &format!("{label}（{}）", inside.len()),
+            )
+        });
     }
-    body.push_str("</ul>");
-    Ok(Some(layout(name, "", &body)))
+    Ok(Some(layout(&Page {
+        title: name,
+        nav: nav(root, &all, &format!("/project/{name}"), &[])?,
+        toc,
+        body,
+        ..Page::default()
+    })))
 }
 
 // ---- 検索 ----
@@ -547,6 +813,16 @@ pub fn search_page(root: &Path, req: &Request) -> Result<String> {
         .map(String::from)
         .into();
 
+    let titles = docs(root)?;
+    let page = |query: &str, body: String| -> Result<String> {
+        Ok(layout(&Page {
+            title: "検索",
+            query,
+            nav: nav(root, &titles, "/search", &[])?,
+            body,
+            ..Page::default()
+        }))
+    };
     let mut body = format!(
         "<h1>検索</h1><form class=\"search\" action=\"/search\" method=\"get\">\
          <input name=\"q\" value=\"{}\" placeholder=\"検索語（空白区切り）\" size=\"26\">{}{}{}\
@@ -567,7 +843,7 @@ pub fn search_page(root: &Path, req: &Request) -> Result<String> {
         .all(|v| v.is_empty())
     {
         body.push_str("<p class=\"muted\">検索語か絞り込みを指定してください。日本語の形態素解析つきの全文検索で、文でも引け、関連の強い順に並びます。「文字列一致」にすると、検索語をそのまま含むページを信頼度順（採用済みの決定 → 知見 → プロダクト概要 → 案の決定 → ノート → 覆された決定）に出します。</p>");
-        return Ok(layout("検索", "", &body));
+        return page("", body);
     }
     let terms: Vec<String> = q.split_whitespace().map(String::from).collect();
     // ハイライトする語。全文検索は一致行の選び方（fts::needles）にそろえ、形態素の表層形・基本形も含める
@@ -590,16 +866,18 @@ pub fn search_page(root: &Path, req: &Request) -> Result<String> {
     let project = Some(project).filter(|v| !v.is_empty());
     let tag = Some(tag).filter(|v| !v.is_empty());
     let kind = Some(kind).filter(|v| !v.is_empty());
-    let titles = docs(root)?;
-    let item = |label: &str, rel: &Path, date: &str, lines: &[(usize, String)]| {
-        let title = titles
-            .iter()
-            .find(|d| d.rel == rel)
-            .map(|d| d.title.clone())
-            .unwrap_or_else(|| rel.to_string_lossy().into());
+    let item = |rel: &Path, date: &str, lines: &[(usize, String)]| {
+        let doc = titles.iter().find(|d| d.rel == rel);
+        let title = doc.map_or_else(|| rel.to_string_lossy().into(), |d| d.title.clone());
+        let label = doc.map_or_else(String::new, |d| {
+            format!(
+                "<span class=\"kind\">{}</span>{} ",
+                esc(kind_label(&d.kind)),
+                status_chip(&d.kind, &d.status, true)
+            )
+        });
         let mut out = format!(
-            "<li><span class=\"badge\">{}</span><a href=\"{}{}\">{}</a> <span class=\"muted\">{}</span><span class=\"path\">{}</span>",
-            esc(label),
+            "<li>{label}<a href=\"{}{}\">{}</a> <span class=\"muted\">{}</span><span class=\"path\">{}</span>",
             kb_url(rel),
             esc(&hl_suffix),
             highlight::text(&title, &needles),
@@ -634,7 +912,7 @@ pub fn search_page(root: &Path, req: &Request) -> Result<String> {
             hits.len()
         ));
         for hit in hits {
-            body.push_str(&item(&hit.label, &hit.rel, &hit.date, &hit.lines));
+            body.push_str(&item(&hit.rel, &hit.date, &hit.lines));
         }
     } else {
         let args = fts::Args {
@@ -663,16 +941,11 @@ pub fn search_page(root: &Path, req: &Request) -> Result<String> {
             found.total
         ));
         for hit in found.hits {
-            body.push_str(&item(
-                &hit.label,
-                Path::new(&hit.rel),
-                &hit.date,
-                &hit.lines,
-            ));
+            body.push_str(&item(Path::new(&hit.rel), &hit.date, &hit.lines));
         }
     }
     body.push_str("</ul>");
-    Ok(layout("検索", &q, &body))
+    page(&q, body)
 }
 
 #[cfg(test)]
@@ -684,7 +957,7 @@ mod tests {
         let html = markdown(
             "# 見出し\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1)) [y](https://example.test/a) [z](../a.md)\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
             Path::new("kb/tech/notes/x.md"),
-        );
+        ).html;
         assert!(html.contains("<h1 id=\"見出し\">見出し</h1>"), "{html}");
         assert!(html.contains("<table>"));
         assert!(!html.contains("<script>"), "{html}");
@@ -696,7 +969,7 @@ mod tests {
 
     #[test]
     fn markdown_keeps_single_newlines_as_line_breaks() {
-        let html = markdown("1行目\n2行目\n\n3行目", Path::new("kb/x.md"));
+        let html = markdown("1行目\n2行目\n\n3行目", Path::new("kb/x.md")).html;
         assert!(html.contains("<p>1行目<br />\n2行目</p>"), "{html}");
         assert!(html.contains("<p>3行目</p>"), "{html}");
     }
@@ -706,7 +979,7 @@ mod tests {
         let html = markdown(
             "出典 https://example.test/a?x=1&y=2 です。(https://example.test/b). [t](https://example.test/c) `https://example.test/d`\n\n```\nhttps://example.test/e\n```\n\nhttps://example.test/f_g_h\n",
             Path::new("kb/x.md"),
-        );
+        ).html;
         assert!(
             html.contains("<a href=\"https://example.test/a?x=1&amp;y=2\">"),
             "{html}"
@@ -734,7 +1007,7 @@ mod tests {
         let html = markdown(
             "[a](../../tech/notes/2026/a.md) [b](specs/b.md#x) [c](./sources/c%20d.md) [d](../other/) [e](#top) [f](/kb/tech/) [g](../../../../up.md) ![i](img/p.png)",
             Path::new("kb/projects/foo/README.md"),
-        );
+        ).html;
         for href in [
             "/kb/tech/notes/2026/a.md",
             "/kb/projects/foo/specs/b.md#x",
@@ -750,6 +1023,25 @@ mod tests {
             html.contains("src=\"/kb/projects/foo/img/p.png\""),
             "{html}"
         );
+    }
+
+    #[test]
+    fn the_verdict_section_is_framed_up_to_the_next_heading() {
+        let html = frame_verdict(
+            "<h2 id=\"背景\">背景</h2><h2 id=\"決定\">決定</h2><p>A</p><h2 id=\"理由\">理由</h2>",
+        );
+        assert!(html.contains(
+            "<section class=\"verdict\"><h2 id=\"決定\">決定</h2><p>A</p></section><h2 id=\"理由\">"
+        ));
+        assert_eq!(frame_verdict("<p>x</p>"), "<p>x</p>");
+    }
+
+    #[test]
+    fn lists_show_only_unsettled_statuses() {
+        assert_eq!(status_chip("decision", "accepted", false), "");
+        assert!(status_chip("decision", "accepted", true).contains("採用"));
+        assert!(status_chip("decision", "proposed", false).contains("案"));
+        assert_eq!(status_chip("note", "x", true), "");
     }
 
     #[test]

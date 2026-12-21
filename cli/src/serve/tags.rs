@@ -5,18 +5,10 @@ use std::path::Path;
 
 use anyhow::Result;
 
-use super::http::{Request, percent_encode};
-use super::page::{Doc, doc_item, docs, esc, layout, search_url};
+use crate::render::KINDS;
 
-/// タグ別のページの並び（種類 → 見出し）。ここにない種類は「その他」
-const GROUPS: [(&str, &str); 6] = [
-    ("decision", "決定"),
-    ("insight", "知見"),
-    ("project", "プロダクト概要"),
-    ("spec", "要件"),
-    ("note", "ノート"),
-    ("source", "取り込んだ資料"),
-];
+use super::http::{Request, percent_encode};
+use super::page::{Doc, Page, Toc, docs, esc, folded_list, layout, nav, newest_first, search_url};
 
 /// トップに出すタグの数
 const TOP: usize = 24;
@@ -84,7 +76,12 @@ pub fn index(root: &Path, req: &Request) -> Result<String> {
         all.len(),
         chips(&all)
     );
-    Ok(layout("タグ", "", &body))
+    Ok(layout(&Page {
+        title: "タグ",
+        nav: nav(root, &docs, "/tags", &[])?,
+        body,
+        ..Page::default()
+    }))
 }
 
 /// そのタグを持つページがなければ `None`
@@ -97,9 +94,7 @@ pub fn page(root: &Path, tag: &str) -> Result<Option<String>> {
     if tagged.is_empty() {
         return Ok(None);
     }
-    tagged.sort_by(|a, b| {
-        (std::cmp::Reverse(&a.date), &a.rel).cmp(&(std::cmp::Reverse(&b.date), &b.rel))
-    });
+    newest_first(&mut tagged);
 
     let mut body = format!(
         "<div class=\"crumbs\"><a href=\"/\">ika</a> / <a href=\"/tags\">タグ</a> / #{0}</div>\
@@ -110,6 +105,7 @@ pub fn page(root: &Path, tag: &str) -> Result<Option<String>> {
     );
 
     // 一緒に付いているタグ（このタグを持つページ内での件数順）
+    let mut toc = Vec::new();
     let related = counts(
         tagged
             .iter()
@@ -121,36 +117,35 @@ pub fn page(root: &Path, tag: &str) -> Result<Option<String>> {
         body.push_str(&chips(&related));
     }
 
-    let known = |kind: &str| GROUPS.iter().any(|(k, _)| *k == kind);
-    let groups = GROUPS
+    let known = |kind: &str| KINDS.iter().any(|(k, _)| *k == kind);
+    let inside =
+        |kind: &str| -> Vec<&Doc> { tagged.iter().copied().filter(|d| d.kind == kind).collect() };
+    let others = tagged.iter().copied().filter(|d| !known(&d.kind)).collect();
+    let groups = KINDS
         .iter()
-        .map(|(kind, label)| {
-            (
-                *label,
-                tagged
-                    .iter()
-                    .filter(|d| d.kind == *kind)
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .chain([(
-            "その他",
-            tagged.iter().filter(|d| !known(&d.kind)).collect(),
-        )]);
-    for (label, items) in groups {
+        .map(|(kind, label)| (*kind, *label, inside(kind)))
+        .chain([("other", "その他", others)]);
+    for (kind, label, items) in groups {
         if items.is_empty() {
             continue;
         }
         body.push_str(&format!(
-            "<h2>{label}（{} 件）</h2><ul class=\"list\">",
-            items.len()
+            "<h2 id=\"k-{kind}\">{label}（{} 件）</h2>{}",
+            items.len(),
+            folded_list(&items, 20, false)
         ));
-        for doc in items {
-            body.push_str(&doc_item(doc));
-        }
-        body.push_str("</ul>");
+        toc.push(Toc::new(
+            &format!("k-{kind}"),
+            &format!("{label}（{}）", items.len()),
+        ));
     }
-    Ok(Some(layout(&format!("#{tag}"), "", &body)))
+    Ok(Some(layout(&Page {
+        title: &format!("#{tag}"),
+        nav: nav(root, &docs, "/tags", &[])?,
+        toc,
+        body,
+        ..Page::default()
+    })))
 }
 
 #[cfg(test)]
