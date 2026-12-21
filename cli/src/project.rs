@@ -189,7 +189,7 @@ const RELATED_LIMIT: usize = 20;
 /// これより長い README は、`--readme` では要点だけを表示する（字数）
 const README_FULL_LIMIT: usize = 3000;
 /// 要点として出す README の節。次に何をするかの判断に要るもの
-const README_KEEP: &[&str] = &[readme::STATUS, readme::BACKLOG];
+const README_KEEP: &[&str] = &[crate::summary::TITLE, readme::STATUS, readme::BACKLOG];
 
 /// `project show` で README をどこまで出すか
 #[derive(Clone, Copy, PartialEq)]

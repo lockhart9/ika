@@ -64,14 +64,14 @@ pub fn run(root: &Path, args: Args) -> Result<()> {
 }
 
 #[derive(Debug, PartialEq)]
-struct Heading {
+pub(crate) struct Heading {
     /// `#` の数（1〜6）
-    level: usize,
-    title: String,
+    pub(crate) level: usize,
+    pub(crate) title: String,
     /// 見出しの行（1 始まり）
-    line: usize,
+    pub(crate) line: usize,
     /// 節の最後の行（次の同じ階層以上の見出しの手前。小見出しを含む）
-    end: usize,
+    pub(crate) end: usize,
 }
 
 fn split_lines(text: &str) -> Vec<&str> {
@@ -89,7 +89,7 @@ fn fence_of(line: &str) -> Option<(char, usize, &str)> {
 }
 
 /// ATX 形式（`# 見出し`）の見出しを集める。フロントマターとコードブロックの中は見ない
-fn headings(text: &str) -> Vec<Heading> {
+pub(crate) fn headings(text: &str) -> Vec<Heading> {
     let lines = split_lines(text);
     let skip = frontmatter::head(text).lines().count();
     let mut found: Vec<Heading> = Vec::new();

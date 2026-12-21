@@ -69,12 +69,17 @@ pub fn run(root: &Path, repo: Option<&Path>) -> Result<ExitCode> {
     problems.extend(crate::data::check(root)?);
 
     let mut files = Vec::new();
+    let mut summary_notices = Vec::new();
     collect_markdown(&root.join("kb"), &mut files)?;
     files.sort();
     for file in &files {
         let rel = file.strip_prefix(root).unwrap_or(file);
-        for msg in check_file(root, rel, &fs::read_to_string(file)?, &names, &domain_names) {
+        let text = fs::read_to_string(file)?;
+        for msg in check_file(root, rel, &text, &names, &domain_names) {
             problems.push(format!("{}: {msg}", rel.display()));
+        }
+        if let Some(notice) = crate::summary::notice(rel, &text) {
+            summary_notices.push(format!("{}: {notice}", rel.display()));
         }
     }
 
@@ -103,6 +108,15 @@ pub fn run(root: &Path, repo: Option<&Path>) -> Result<ExitCode> {
             println!(
                 "  「現状」の 1 件は日付・一文・要件書へのリンクにし、古い行は ika project rotate <name> で history.md へ移してください。済んだ課題は消してください"
             );
+        }
+        if !summary_notices.is_empty() {
+            println!(
+                "\n注意（失敗にはしません）: 冒頭の「まとめ」を直したほうがよいもの {} 件",
+                summary_notices.len()
+            );
+            for notice in &summary_notices {
+                println!("  {notice}");
+            }
         }
         if !external_notices.is_empty() {
             println!("\n注意（失敗にはしません）: 外部ナレッジの目録");

@@ -557,20 +557,99 @@ fn toc_of(rendered: &Rendered) -> Vec<Toc> {
         .collect()
 }
 
-/// 決定のページで、「決定」の節（次の h2 まで）を枠で囲んで目立たせる
-fn frame_verdict(article: &str) -> String {
-    let Some(start) = article.find("<h2 id=\"決定\">") else {
-        return article.to_string();
-    };
-    let end = article[start + 1..]
-        .find("<h2 ")
-        .map_or(article.len(), |i| start + 1 + i);
-    format!(
-        "{}<section class=\"verdict\">{}</section>{}",
-        &article[..start],
-        &article[start..end],
-        &article[end..]
-    )
+/// 折りたたんだ節の小見出しは目次から省く
+fn drop_folded(toc: &mut Vec<Toc>, article: &str) {
+    let mut folded = false;
+    toc.retain(|t| {
+        if !t.sub {
+            folded = article.contains(&format!("</summary><div id=\"{}\">", esc(&t.id)));
+        }
+        !(t.sub && folded)
+    });
+}
+
+/// これより短い節は、折りたたまずに出す（字数）
+const FOLD_CHARS: usize = 200;
+
+/// 記録・根拠として残すための節か。人が読むときは題だけ見えれば足りる。
+/// 「詳細」は、先頭にまとめがあるときだけ（無ければ、開かないと何も分からない）
+fn is_record(title: &str, summarized: bool) -> bool {
+    title.starts_with("実装の記録")
+        || title.starts_with("追記")
+        || matches!(title, "関連" | "出典" | "参考")
+        || (summarized && title.starts_with("詳細"))
+}
+
+/// タグを除いた文字。実体参照は1つで1字と数えないので、字数は目安
+fn plain(html: &str) -> String {
+    let mut out = String::new();
+    let mut tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => tag = true,
+            '>' if tag => tag = false,
+            _ if !tag => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// 引用やリストの途中で切れていないか。切れている節は囲まない
+fn is_whole(html: &str) -> bool {
+    ["blockquote", "ul", "ol", "li", "div", "table"]
+        .iter()
+        .all(|tag| {
+            let open = html.matches(&format!("<{tag}>")).count()
+                + html.matches(&format!("<{tag} ")).count();
+            open == html.matches(&format!("</{tag}>")).count()
+        })
+}
+
+/// 本文を h2 ごとの節に分け、人が読む順に強弱を付ける: 先頭のまとめと「決定」は枠で囲み、
+/// 記録の節は題だけにして折りたたむ。`open` なら折りたたみを開いておく（検索から来たとき）。
+/// 折りたたみの中に見出しの id を置くので、目次や `#` つきのリンクで来ると自動で開く
+fn shape(article: &str, kind: &str, open: bool) -> String {
+    const HEAD: &str = "<h2 id=\"";
+    let mut starts: Vec<usize> = article.match_indices(HEAD).map(|(i, _)| i).collect();
+    let mut out = article[..starts.first().copied().unwrap_or(article.len())].to_string();
+    starts.push(article.len());
+    let mut summarized = false;
+    for (n, range) in starts.windows(2).enumerate() {
+        let section = &article[range[0]..range[1]];
+        let parts = section[HEAD.len()..]
+            .split_once("\">")
+            .and_then(|(id, rest)| {
+                rest.split_once("</h2>")
+                    .map(|(title, body)| (id, title, body))
+            });
+        let Some((id, title, body)) = parts.filter(|_| is_whole(section)) else {
+            out.push_str(section);
+            continue;
+        };
+        let name = plain(title);
+        let name = name.trim();
+        let chars = plain(body)
+            .split_whitespace()
+            .map(|w| w.chars().count())
+            .sum::<usize>();
+        if n == 0 && matches!(name, crate::summary::TITLE | "要点") {
+            summarized = true;
+            out.push_str(&format!("<section class=\"digest\">{section}</section>"));
+        } else if kind == "decision" && (name == "決定" || name.starts_with("決定（")) {
+            out.push_str(&format!("<section class=\"verdict\">{section}</section>"));
+        } else if is_record(name, summarized) && chars > FOLD_CHARS {
+            out.push_str(&format!(
+                "<details class=\"fold\"{}><summary><h2>{title}</h2><span class=\"n\">約 {} 字</span></summary>\
+                 <div id=\"{id}\">{body}</div></details>",
+                if open { " open" } else { "" },
+                chars.div_ceil(100) * 100
+            ));
+        } else {
+            out.push_str(section);
+        }
+    }
+    out
 }
 
 /// `needles` があれば（検索結果から開いたとき）、見出しと本文の一致をハイライトする
@@ -623,11 +702,13 @@ pub fn markdown_page(root: &Path, rel: &Path, text: &str, needles: &[String]) ->
 
     let rendered = markdown(frontmatter::body(text), rel);
     let mut toc = toc_of(&rendered);
-    let article = if kind == "decision" {
-        frame_verdict(&rendered.html)
-    } else {
+    // 取り込んだ資料は原本の写しなので、手を加えない
+    let article = if kind == "source" {
         rendered.html
+    } else {
+        shape(&rendered.html, &kind, !needles.is_empty())
     };
+    drop_folded(&mut toc, &article);
     let mut body = if needles.is_empty() {
         format!(
             "{}<h1>{}</h1><div class=\"meta\">{}</div><article>{article}</article>",
@@ -739,10 +820,13 @@ pub fn project_page(root: &Path, name: &str) -> Result<Option<String>> {
     if let Ok(text) = fs::read_to_string(&readme) {
         let rendered = markdown(frontmatter::body(&text), &readme_rel);
         toc = toc_of(&rendered);
+        let article = shape(&rendered.html, "project", false);
+        drop_folded(&mut toc, &article);
         body.push_str(&format!(
             "<h2 id=\"readme\">概要 <a class=\"muted\" href=\"{}\">README</a></h2><article>{}</article>",
             kb_url(&readme_rel),
-            rendered.html
+            // 概要の一文はページの先頭に出しているので、README の冒頭にある同じ文は省く
+            article.replacen(&format!("<p>{}</p>", esc(&p.summary)), "", 1)
         ));
     }
 
@@ -1026,14 +1110,56 @@ mod tests {
     }
 
     #[test]
-    fn the_verdict_section_is_framed_up_to_the_next_heading() {
-        let html = frame_verdict(
-            "<h2 id=\"背景\">背景</h2><h2 id=\"決定\">決定</h2><p>A</p><h2 id=\"理由\">理由</h2>",
+    fn sections_are_framed_or_folded_for_people() {
+        let long = "あ".repeat(FOLD_CHARS + 1);
+        let html = format!(
+            "<p>前</p><h2 id=\"まとめ\">まとめ</h2><ul><li>a</li></ul><h2 id=\"決定\">決定</h2><p>A</p>\
+             <h2 id=\"詳細\">詳細</h2><p>{long}</p><h2 id=\"出典\">出典</h2><p>短い</p>"
         );
-        assert!(html.contains(
-            "<section class=\"verdict\"><h2 id=\"決定\">決定</h2><p>A</p></section><h2 id=\"理由\">"
-        ));
-        assert_eq!(frame_verdict("<p>x</p>"), "<p>x</p>");
+        let out = shape(&html, "decision", false);
+        assert!(
+            out.starts_with("<p>前</p><section class=\"digest\"><h2 id=\"まとめ\">"),
+            "{out}"
+        );
+        assert!(
+            out.contains("<section class=\"verdict\"><h2 id=\"決定\">決定</h2><p>A</p></section>")
+        );
+        assert!(
+            out.contains("<details class=\"fold\"><summary><h2>詳細</h2>"),
+            "{out}"
+        );
+        assert!(out.contains("<div id=\"詳細\"><p>あ"));
+        let toc = |sub, id: &str| Toc {
+            sub,
+            ..Toc::new(id, id)
+        };
+        let mut items = vec![
+            toc(false, "決定"),
+            toc(true, "A"),
+            toc(false, "詳細"),
+            toc(true, "B"),
+        ];
+        drop_folded(&mut items, &out);
+        assert_eq!(
+            items.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            ["決定", "A", "詳細"]
+        );
+        // 短い節はそのまま
+        assert!(out.ends_with("<h2 id=\"出典\">出典</h2><p>短い</p>"));
+        assert!(shape(&html, "decision", true).contains("<details class=\"fold\" open>"));
+        // 「決定」を囲むのは決定のページだけ
+        assert!(!shape(&html, "spec", false).contains("verdict"));
+    }
+
+    #[test]
+    fn details_stay_open_without_a_summary_and_broken_sections_are_left_alone() {
+        let long = "あ".repeat(FOLD_CHARS + 1);
+        let detail = format!("<h2 id=\"背景\">背景</h2><h2 id=\"詳細\">詳細</h2><p>{long}</p>");
+        assert_eq!(shape(&detail, "note", false), detail);
+        let quoted =
+            format!("<blockquote><h2 id=\"追記\">追記</h2><p>{long}</p></blockquote><p>後</p>");
+        assert_eq!(shape(&quoted, "note", false), quoted);
+        assert_eq!(shape("<p>x</p>", "note", false), "<p>x</p>");
     }
 
     #[test]

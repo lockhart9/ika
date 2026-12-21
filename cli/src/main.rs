@@ -23,6 +23,7 @@ mod render;
 mod root;
 mod serve;
 mod skills;
+mod summary;
 mod templates;
 mod vcs;
 

@@ -2932,7 +2932,7 @@ fn new_skips_readme_suggestion_when_already_linked_and_ignores_unrelated_titles(
             "probe",
             "--stdin",
         ],
-        Some("本文\n"),
+        Some("## まとめ\n\n- 結論: 本文\n"),
     );
     assert!(run.ok, "{}", run.err);
     // 似たものも README の候補も無ければ、何も出ない
@@ -3036,6 +3036,7 @@ fn check_notes_recent_unlinked_notes_without_failing() {
     let body = |title: &str, date: &str| {
         NOTE.replace("title: n", &format!("title: {title}"))
             .replace("date: 2026-10-14", &format!("date: {date}"))
+            .replace("本文", "## まとめ\n\n- 結論: 本文")
     };
     f.write(&recent("lonely"), &body("孤立", &day));
     f.write(&recent("linked"), &body("リンクあり", &day));
@@ -3062,6 +3063,52 @@ fn check_notes_recent_unlinked_notes_without_failing() {
         !run.out.contains("-linked.md") && !run.out.contains("2020-01-01-old.md"),
         "{}",
         run.out
+    );
+}
+
+/// 先頭の「まとめ」が無ければ、書いた直後と `ika check` で知らせる（失敗にはしない）
+#[test]
+fn missing_summaries_are_noticed_without_failing() {
+    let f = Fixture::new("summary-notice");
+    let new = |slug: &str, body: &str| {
+        f.ika_with(
+            &["new", "note", slug, "-d", "tech", "--slug", slug, "--stdin"],
+            Some(body),
+        )
+    };
+    let missing = new("missing", "## 詳細\n\na\n");
+    assert!(
+        missing.ok && missing.err.contains("## まとめ"),
+        "{}",
+        missing.err
+    );
+    let good = new("good", "## まとめ\n\n- 結論: a\n- あなたがすること: なし\n");
+    assert!(good.ok && !good.err.contains("まとめ"), "{}", good.err);
+
+    // ひな形は書く前なので、作った直後には知らせず、残っていれば check が知らせる
+    let blank = f.ika(&["new", "note", "blank", "-d", "tech", "--slug", "blank"]);
+    assert!(blank.ok && !blank.err.contains("まとめ"), "{}", blank.err);
+
+    let check = f.ika(&["check"]);
+    assert!(check.ok, "{}", check.out);
+    assert!(
+        check.out.contains("-missing.md: 最初の節に"),
+        "{}",
+        check.out
+    );
+    assert!(
+        check.out.contains("-blank.md: 「まとめ」に書いていない"),
+        "{}",
+        check.out
+    );
+    assert!(!check.out.contains("-good.md: "), "{}", check.out);
+
+    let edit = f.ika_with(&["kb", "append", missing.out.trim()], Some("追記\n"));
+    assert!(
+        edit.err.contains("注意: 最初の節に"),
+        "{} {}",
+        edit.out,
+        edit.err
     );
 }
 
@@ -4446,6 +4493,17 @@ fn serve_pages_have_navigation_contents_and_grouped_lists() {
         "kb/tech/decisions/2026-10-01-b.md",
         &doc("decision", "未定の件", "2026-10-01", "proposed", decision),
     );
+    let links = "- [x](../../tech/notes/2026/2026-10-10-n.md)\n".repeat(5) + &"あ".repeat(250);
+    f.write(
+        "kb/projects/foo/README.md",
+        &doc(
+            "project",
+            "foo",
+            "2026-10-14",
+            "",
+            &format!("Foo\n\n## まとめ\n\n- 何: x\n\n## 関連\n\n{links}"),
+        ),
+    );
     let server = f.serve();
 
     let top = get(&server, "/").body;
@@ -4461,6 +4519,10 @@ fn serve_pages_have_navigation_contents_and_grouped_lists() {
         "{project}"
     );
     assert!(project.contains("href=\"#rel-note\""));
+    // README も人向けに整え、先頭に出した概要の一文は繰り返さない
+    assert!(project.contains("<section class=\"digest\">"), "{project}");
+    assert!(project.contains("<details class=\"fold\"><summary><h2>関連</h2>"));
+    assert_eq!(project.matches("Foo</p>").count(), 1, "{project}");
     // 5 件だけ出し、残りは折りたたむ
     assert!(project.contains("<summary>残り 5 件</summary>"));
 
