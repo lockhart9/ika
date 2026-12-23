@@ -20,10 +20,10 @@ cycle の 6 の詳しい手順。書くのは「次に判断するとき・次�
 ```bash
 ika kb cat kb/projects/<name>/specs/<slug>.md --full
 ika kb edit kb/projects/<name>/specs/<slug>.md --old "status: approved" --new "status: done"
-ika kb edit kb/projects/<name>/specs/<slug>.md --old "- ブランチ:" --new "- ブランチ: feature/<slug>"
+ika kb edit kb/projects/<name>/specs/<slug>.md --old "| ブランチ | |" --new "| ブランチ | feature/<slug> |"
 ```
 
-- 「実装の記録」: ブランチ名、コミットの短いハッシュと件名、PR の URL（作ったとき）、受け入れ条件ごとの確認方法（テスト名か「手動」）、要件との差分とその理由
+- 「実装の記録」（表。受け入れ条件ごとの確認は `| ID | 確かめ方 |` の表を足す）: ブランチ名、コミットの短いハッシュと件名、PR の URL（作ったとき）、受け入れ条件ごとの確認方法（テスト名か「手動」）、要件との差分とその理由
 - 本文は計画のまま残さず、作った形に直す（要件書は今の状態を表す資料。経緯は「要件との差分」に書く）
 - 「まとめ」を今の形に書き直す。「あなたがすること」には、手動の確認・マージ・デプロイなど人に残ったことを1行で書く（手順は「実装の記録」）
 - フロントマターの `date` を今日にする

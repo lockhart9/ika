@@ -70,6 +70,7 @@ pub fn run(root: &Path, repo: Option<&Path>) -> Result<ExitCode> {
 
     let mut files = Vec::new();
     let mut summary_notices = Vec::new();
+    let mut shape_notices = Vec::new();
     collect_markdown(&root.join("kb"), &mut files)?;
     files.sort();
     for file in &files {
@@ -80,6 +81,9 @@ pub fn run(root: &Path, repo: Option<&Path>) -> Result<ExitCode> {
         }
         if let Some(notice) = crate::summary::notice(rel, &text) {
             summary_notices.push(format!("{}: {notice}", rel.display()));
+        }
+        for notice in crate::shape::notices(rel, &text) {
+            shape_notices.push(format!("{}: {notice}", rel.display()));
         }
     }
 
@@ -115,6 +119,15 @@ pub fn run(root: &Path, repo: Option<&Path>) -> Result<ExitCode> {
                 summary_notices.len()
             );
             for notice in &summary_notices {
+                println!("  {notice}");
+            }
+        }
+        if !shape_notices.is_empty() {
+            println!(
+                "\n注意（失敗にはしません）: 表と図にしたほうがよいもの・書き漏れ {} 件",
+                shape_notices.len()
+            );
+            for notice in &shape_notices {
                 println!("  {notice}");
             }
         }
@@ -316,6 +329,14 @@ fn check_location(
                     "status は {} のいずれかです",
                     SPEC_STATUSES.join(" / ")
                 ));
+            }
+        }
+        "design" => {
+            let name = parts.get(2).map(|s| s.as_ref()).unwrap_or("");
+            if dir != "projects" || parts.len() != 4 || parts[3] != "design.md" {
+                problems.push("type: design は kb/projects/<name>/design.md に置きます".into());
+            } else if file_projects != [name] {
+                problems.push(format!("projects は [{name}] にしてください"));
             }
         }
         "source" => {

@@ -1,4 +1,4 @@
-//! 人が最初に読む「まとめ」（文書の先頭の `## まとめ`。3項目まで）の点検。
+//! 人が最初に読む「まとめ」（文書の先頭の `## まとめ`。表か箇条書きで3項目まで）の点検。
 //! 無くても検証は失敗にせず、`ika check` と書き込みの直後に注意として知らせる
 
 use std::path::Path;
@@ -20,8 +20,10 @@ const CHARS: usize = 120;
 pub fn notice(rel: &Path, text: &str) -> Option<String> {
     let fields = frontmatter::parse(text).ok().flatten()?;
     let field = |key: &str| fields.get(key).map_or("", String::as_str);
-    if !matches!(field("type"), "note" | "decision" | "spec" | "project")
-        || field("date") < SINCE
+    if !matches!(
+        field("type"),
+        "note" | "decision" | "spec" | "project" | "design"
+    ) || field("date") < SINCE
         || rel.ends_with("history.md")
     {
         return None;
@@ -34,13 +36,28 @@ pub fn notice(rel: &Path, text: &str) -> Option<String> {
     else {
         return Some(format!("最初の節に「## {TITLE}」がありません"));
     };
-    let items: Vec<&str> = text
+    let section: Vec<&str> = text
         .lines()
         .skip(head.line)
         .take(head.end - head.line)
-        .filter_map(|line| line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")))
         .collect();
-    if items.is_empty() || items.iter().any(|item| is_blank(item)) {
+    // 表（項目 | 内容）でも箇条書き（- 結論: …）でも書ける。表は見出し行と区切り行を数えない
+    let mut items: Vec<&str> = section
+        .iter()
+        .filter_map(|line| line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")))
+        .filter(|item| !is_blank(item))
+        .collect();
+    let mut blank = section
+        .iter()
+        .filter_map(|line| line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")))
+        .any(is_blank);
+    for row in crate::shape::table_rows(&section) {
+        match row.last().filter(|_| row.len() > 1) {
+            Some(value) if !value.is_empty() => items.push(value),
+            _ => blank = true,
+        }
+    }
+    if blank || items.is_empty() {
         return Some(format!("「{TITLE}」に書いていない項目があります"));
     }
     if items.len() > ITEMS {
@@ -61,7 +78,7 @@ fn is_blank(item: &str) -> bool {
 }
 
 /// 画面に出る字数。`[文](リンク先)` のリンク先を除く
-fn visible_chars(item: &str) -> usize {
+pub(crate) fn visible_chars(item: &str) -> usize {
     let mut count = 0;
     let mut rest = item.trim();
     while let Some(at) = rest.find("](") {

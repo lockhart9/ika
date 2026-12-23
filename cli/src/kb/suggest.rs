@@ -56,7 +56,10 @@ fn meta(text: &str) -> Option<Meta> {
 
 fn suggest(root: &Path, rel: &Path, text: &str) -> anyhow::Result<()> {
     let Some(me) = meta(text).filter(|m| {
-        matches!(m.kind.as_str(), "note" | "insight" | "decision" | "spec") && !m.title.is_empty()
+        matches!(
+            m.kind.as_str(),
+            "note" | "insight" | "decision" | "spec" | "design"
+        ) && !m.title.is_empty()
     }) else {
         return Ok(());
     };

@@ -15,6 +15,7 @@ use crate::root::expand_tilde;
 use crate::vcs;
 
 pub mod atomic;
+pub mod attach;
 pub mod cat;
 pub mod fts;
 pub mod grep;
@@ -57,6 +58,8 @@ pub enum Command {
     /// 確かめ直したナレッジに、確かめた日（フロントマターの reviewed）を付ける。内容を確かめてから実行する。
     /// stale・triage は date と reviewed の遅いほうを基準にする。1つでも付けられなければ何も書かない
     Review(review::Args),
+    /// 画像（png・jpg・gif・webp）を文書の隣の img/ に写し、本文に貼る Markdown を出す
+    Attach(attach::Args),
     /// ファイルの中身を表示する。--outline・--section・--lines・--frontmatter で一部だけ読める
     Cat(cat::Args),
     /// 標準入力の内容でファイルを作る（フロントマターを含む全文）
@@ -120,6 +123,7 @@ pub fn run(root: &Path, command: Command) -> Result<()> {
         Command::Triage(args) => triage::run(root, args)?,
         Command::Review(args) => review::run(root, args)?,
         Command::Cat(args) => cat::run(root, args)?,
+        Command::Attach(args) => attach::run(root, args)?,
         Command::Write { path, overwrite } => {
             let rel = resolve(root, &path)?;
             guard_symlink(root, &rel)?;
@@ -322,7 +326,14 @@ pub fn done(root: &Path, verb: &str, rel: &Path, text: &str) -> Result<()> {
 /// 人が最初に読む「まとめ」が無い・書きかけなら、書いた直後に知らせる
 pub fn hint_summary(rel: &Path, text: &str) {
     if let Some(notice) = crate::summary::notice(rel, text) {
-        eprintln!("注意: {notice}（結論・今・あなたがすること、を1行ずつ。書式は kb-format.md）");
+        eprintln!("注意: {notice}（結論・今・あなたがすること、の3行の表。書式は kb-format.md）");
+    }
+}
+
+/// 箇条書きの多すぎ・長いセル・空の節・説明のない画像を、書いた直後に知らせる
+pub fn hint_shape(rel: &Path, text: &str) {
+    for notice in crate::shape::notices(rel, text) {
+        eprintln!("注意: {notice}");
     }
 }
 
@@ -338,6 +349,7 @@ fn report(root: &Path, rel: &Path, text: &str) -> Result<()> {
             }
         }
         hint_summary(rel, text);
+        hint_shape(rel, text);
     }
     Ok(())
 }
