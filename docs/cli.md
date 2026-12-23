@@ -15,6 +15,7 @@ ika domain list                 # 登録済みの領域（business / tech）
 ika domain add <name> --summary "..."
 ika new note "タイトル" --domain tech --project <name> --tags <tag>,<tag> [--slug ...] [--stdin]  # --stdin: 標準入力を本文にする。日本語だけのタイトルは --slug（英字）が必須。作った直後に標準エラーへ、似た既存のナレッジ（上位3件。タイトルとタグの語から fts で探す）と、リンクを足す README の候補を出す（標準出力は作ったパスだけ。`ika kb write` の新規作成も同じ）
 ika new spec "タイトル" --project <name> --slug <英字> [--stdin]   # 要件書を kb/projects/<name>/specs/ に作る（--domain は付けない。status: draft で始まる）
+ika new design "タイトル" --project <name> [--stdin]   # 設計書を kb/projects/<name>/design.md に作る（プロダクトごとに1枚。--domain は付けない）
 ika import <file>... --project <name> | --domain <領域> [--project ...] [--tags ...] [--slug ...] [--title ...] [--source <URL>]   # 外部のドキュメント（md・html・csv・docx・xlsx・xls・ods・pptx・pdf）を Markdown にして sources/ に全文で置く。変換は Rust だけで行う（PDF だけ、Rust で読めない・文字が空のときに、PATH に `pdftotext`（poppler）があれば代わりに使い、ページごとに桁位置を残したコードブロックで置く。無ければ失敗の理由と案内を出す）。同じ source で取り込み直すと、変わっていたときだけ上書きする
 ika import - --project <name> --source <URL> --title "..." [--format md|html|csv]   # 標準入力から（Drive・Notion の MCP で取った本文など）
 ika import <file> --print       # KB に書かず、変換した Markdown を表示する
@@ -35,6 +36,7 @@ ika kb triage [-p <name>] [--limit 10] [--min 3] [--days 90] [--volatile ...]   
 ika kb write <path> [--overwrite]   # 標準入力の全文でファイルを作る
 ika kb append <path>                # 標準入力を末尾に足す
 ika kb edit <path> --old "..." --new "..." [--all]   # --old は1か所に一致する必要がある
+ika kb attach <画像> --to <md のパス> --alt "説明" [--name <英字>]  # 画像（png・jpg・gif・webp）を文書の隣の img/ に写し、貼る Markdown を出す。代替文は必須。同じ名前は上書きしない。1MB を超えたら知らせる
 ika kb mv <from> <to> [--fix-links]  # 移動・改名。移動先が存在すれば失敗。切れたリンクを表示し、--fix-links で書き換える
 ika kb rm <path>                    # ファイルのみ。登録済みプロダクトの README は不可。リンク元を表示する
 ika external add <name> --kind connector|folder|web --location <URL・パス> [--connector "Google Drive"] [-p <name>]... [-d <領域>]... --about "何が入っていて、いつ見るか"   # KB の外のナレッジ（Drive・SaaS・手元のフォルダ・Web）を目録 data/externals.csv に登録する。中身は取り込まない（読むのはエージェントがコネクタ・ファイル・Web で）。資格情報は持たない。書き込みは自動でコミットされる
@@ -49,7 +51,7 @@ ika data export <name>              # CSV で標準出力へ
 ika data delete <name> -w "列 演算子 値"...   # 条件（query と同じ）に合う行を消す（訂正は消して追記し直す）
 ika data rm <name>                  # データセットごと消す
 ika serve [--port 8787] [--open]   # KB をブラウザで読むローカルサーバー（読み取り専用。127.0.0.1 だけで待ち受け、Host は localhost・127.0.0.1 のみ）。毎回ファイルを読み直す。左に領域とプロダクト、右にページの目次を固定し（狭い画面では折りたたむ）、トップは最近の更新から、プロダクトのページは関連を種類ごとに出す。一覧の状態は、採用・実装済み以外だけを出す。先頭の「まとめ」は枠で囲み、「実装の記録」「追記」「関連」「出典」と（まとめがあれば）「詳細」の長い節は折りたたむ（検索から開いたときと、目次から来たときは開く）。データセットも `/data/<name>` で読める（新しい順に最大200行）。タグ一覧は `/tags`、タグ別は `/tags/<タグ>`。検索画面は全文検索（`ika kb fts`）で、「文字列一致」にすると `ika kb search` と同じ探し方になる。検索語は結果の抜粋と、そこから開いたページ（`?hl=`）で黄色くハイライトする
-ika check                       # KB・登録簿（外部ナレッジの目録を含む。無いフォルダは「注意」）・データセット定義・図の記法の検証。先頭の「まとめ」が無い・長いノート・決定・要件書・README（日付が 2026-12-22 以降）と、14 日以内のノートでどこからもリンクされていないものは「注意」に出す（失敗にはしない）。リポジトリ内で実行するとプラグインも検証する
+ika check                       # KB・登録簿（外部ナレッジの目録を含む。無いフォルダは「注意」）・データセット定義・図の記法の検証。先頭の「まとめ」が無い・長いノート・決定・要件書・設計書・README（日付が 2026-12-22 以降）、1節に6項目以上の箇条書き（README の「現状」「課題・次の打ち手」と「関連」「出典」を除く）・60字超の表のセル・代替文のない画像・要件書と設計書の節の書き漏れ（日付が 2026-12-23 以降）と、14 日以内のノートでどこからもリンクされていないものは「注意」に出す（失敗にはしない）。リポジトリ内で実行するとプラグインも検証する
 ika sync                        # docs/kb-format.md・kb-layout.md・diagrams.md・templates/ を、使うスキルにだけコピーする（配り先から外れたコピーは消す。リポジトリ内で実行）
 ika install [--bump patch|minor|major] [--dry-run]   # （リポジトリ内で実行）このリポジトリを手元のプラグイン置き場として Claude・Codex の設定に登録し、ika プラグインを入れる（入っていれば更新する。公開はしない）
 ika export claude [--with-kb] [--domain <領域>]... [--no-projects] [--with-sources]   # dist/claude/ika.zip（Upload plugin 用）。--with-kb で KB のスナップショット（knowledge-*.md・CSV・instructions.md）も出す。クラウドに上がるので範囲は --domain・--no-projects で絞る

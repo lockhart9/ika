@@ -17,10 +17,10 @@ pub struct Args {
     kind: Kind,
     /// タイトル
     title: String,
-    /// 領域（data/domains.csv の name。例: business, tech）。spec では指定しない（プロダクトの下に置く）
+    /// 領域（data/domains.csv の name。例: business, tech）。spec・design では指定しない（プロダクトの下に置く）
     #[arg(short, long)]
     domain: Option<String>,
-    /// 関連プロダクト（複数指定可。spec は置き場所になるプロダクトを1つだけ）
+    /// 関連プロダクト（複数指定可。spec・design は置き場所になるプロダクトを1つだけ）
     #[arg(short, long = "project")]
     projects: Vec<String>,
     /// タグ（カンマ区切り）
@@ -44,6 +44,8 @@ enum Kind {
     Decision,
     /// 要件書。kb/projects/<name>/specs/ に置く
     Spec,
+    /// 設計書。kb/projects/<name>/design.md（プロダクトごとに1枚）
+    Design,
 }
 
 impl Kind {
@@ -53,18 +55,23 @@ impl Kind {
             Kind::Insight => "insight",
             Kind::Decision => "decision",
             Kind::Spec => "spec",
+            Kind::Design => "design",
         }
     }
 }
 
 pub fn run(root: &Path, args: Args) -> Result<()> {
     let place = match (args.kind, &args.domain) {
-        (Kind::Spec, Some(_)) => {
-            bail!("spec は領域に属さないので --domain は付けません（--project の下に置きます）")
-        }
-        (Kind::Spec, None) => match args.projects.as_slice() {
+        (Kind::Spec | Kind::Design, Some(_)) => bail!(
+            "{} は領域に属さないので --domain は付けません（--project の下に置きます）",
+            args.kind.template()
+        ),
+        (Kind::Spec | Kind::Design, None) => match args.projects.as_slice() {
             [project] => project.clone(),
-            _ => bail!("spec は置き場所になるプロダクトを --project で1つだけ指定してください"),
+            _ => bail!(
+                "{} は置き場所になるプロダクトを --project で1つだけ指定してください",
+                args.kind.template()
+            ),
         },
         (_, None) => bail!("--domain で領域を指定してください（`ika domain list` で確認できます）"),
         (_, Some(domain)) => {
@@ -87,9 +94,11 @@ pub fn run(root: &Path, args: Args) -> Result<()> {
         .unwrap_or_else(|| now.date_naive())
         .format("%Y-%m-%d")
         .to_string();
-    let slug = match &args.slug {
-        Some(slug) => slugify(slug),
-        None => slugify(&args.title),
+    // 設計書はファイル名が固定なので、スラッグは使わない
+    let slug = match (args.kind, &args.slug) {
+        (Kind::Design, _) => "design".into(),
+        (_, Some(slug)) => slugify(slug),
+        (_, None) => slugify(&args.title),
     };
     if slug.is_empty() {
         bail!(
@@ -128,6 +137,7 @@ pub fn run(root: &Path, args: Args) -> Result<()> {
     // ひな形のままなら、これから書くので知らせない
     if args.stdin {
         kb::hint_summary(rel, &content);
+        kb::hint_shape(rel, &content);
     }
     kb::suggest::after_write(root, rel, &content);
     vcs::commit(
@@ -146,6 +156,9 @@ fn target_path(root: &Path, place: &str, kind: Kind, date: &str, slug: &str) -> 
             .join("specs")
             .join(format!("{slug}.md"));
     }
+    if let Kind::Design = kind {
+        return root.join("kb/projects").join(place).join("design.md");
+    }
     let kb = root.join("kb").join(place);
     match kind {
         Kind::Note => kb
@@ -154,7 +167,7 @@ fn target_path(root: &Path, place: &str, kind: Kind, date: &str, slug: &str) -> 
             .join(format!("{date}-{slug}.md")),
         Kind::Insight => kb.join("insights").join(format!("{slug}.md")),
         Kind::Decision => kb.join("decisions").join(format!("{date}-{slug}.md")),
-        Kind::Spec => unreachable!("spec は先に返している"),
+        Kind::Spec | Kind::Design => unreachable!("先に返している"),
     }
 }
 

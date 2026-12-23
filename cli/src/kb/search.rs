@@ -241,7 +241,7 @@ pub(crate) fn weight(text: &str) -> (usize, String, String) {
     let rank = match (kind, status) {
         ("decision", "accepted") => 0,
         ("insight", _) => 1,
-        ("project", _) | ("spec", "approved" | "done") => 2,
+        ("project" | "design", _) | ("spec", "approved" | "done") => 2,
         ("decision", "proposed") | ("spec", "draft") => 3,
         ("note" | "source", _) => 4,
         ("decision" | "spec", _) => 5,

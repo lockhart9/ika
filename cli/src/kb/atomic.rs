@@ -14,7 +14,11 @@ fn temp_path(path: &Path) -> PathBuf {
 }
 
 /// 一時ファイルに書いて `place` で本来の場所に移す。失敗しても一時ファイルは残さない
-fn via_temp(path: &Path, text: &str, place: impl FnOnce(&Path, &Path) -> Result<()>) -> Result<()> {
+fn via_temp(
+    path: &Path,
+    text: &[u8],
+    place: impl FnOnce(&Path, &Path) -> Result<()>,
+) -> Result<()> {
     let temp = temp_path(path);
     let result = fs::write(&temp, text)
         .with_context(|| format!("書けません: {}", path.display()))
@@ -27,7 +31,12 @@ fn via_temp(path: &Path, text: &str, place: impl FnOnce(&Path, &Path) -> Result<
 
 /// 新規作成。すでにあれば何も書かずに失敗する（確認と作成の間に作られた場合も）
 pub fn create_new(path: &Path, text: &str) -> Result<()> {
-    via_temp(path, text, |temp, path| match fs::hard_link(temp, path) {
+    create_new_bytes(path, text.as_bytes())
+}
+
+/// `create_new` の画像などバイナリ向け
+pub fn create_new_bytes(path: &Path, bytes: &[u8]) -> Result<()> {
+    via_temp(path, bytes, |temp, path| match fs::hard_link(temp, path) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == ErrorKind::AlreadyExists => {
             bail!("すでに存在します: {}", path.display())
@@ -38,7 +47,9 @@ pub fn create_new(path: &Path, text: &str) -> Result<()> {
 
 /// 内容を丸ごと置き換える
 pub fn overwrite(path: &Path, text: &str) -> Result<()> {
-    via_temp(path, text, |temp, path| Ok(fs::rename(temp, path)?))
+    via_temp(path, text.as_bytes(), |temp, path| {
+        Ok(fs::rename(temp, path)?)
+    })
 }
 
 /// 読んで `change` で書き換えて置き換える。読んでから置き換えるまでに
@@ -47,7 +58,7 @@ pub fn modify(path: &Path, change: impl FnOnce(&str) -> Result<String>) -> Resul
     let original =
         fs::read_to_string(path).with_context(|| format!("読めません: {}", path.display()))?;
     let updated = change(&original)?;
-    via_temp(path, &updated, |temp, path| {
+    via_temp(path, updated.as_bytes(), |temp, path| {
         if fs::read_to_string(path).ok().as_deref() != Some(original.as_str()) {
             bail!(
                 "編集中に別のプロセスがファイルを変更しました。読み直してやり直してください: {}",

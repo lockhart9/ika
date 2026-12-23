@@ -5629,3 +5629,138 @@ fn skills_look_at_the_external_registry() {
     }
     assert!(plugin_file("skills/import/SKILL.md").contains("ika external add"));
 }
+
+// ---- 表と図で読める形（ひな形・点検・画像）----
+
+#[test]
+fn templates_start_with_a_summary_table_and_design_docs_pass_check() {
+    let f = Fixture::new("visual-templates");
+    let design = f.ika(&["new", "design", "設計", "--project", "foo"]);
+    assert!(design.ok, "{}", design.err);
+    assert_eq!(design.out.trim(), "kb/projects/foo/design.md");
+    assert!(
+        !f.ika(&["new", "design", "設計", "--project", "foo"]).ok,
+        "プロダクトごとに1枚"
+    );
+
+    let spec = f.ika(&["new", "spec", "Export", "--project", "foo"]);
+    assert!(spec.ok, "{}", spec.err);
+    let note = f.ika(&["new", "note", "n", "-d", "tech", "--slug", "n"]);
+    for path in [design.out.trim(), spec.out.trim(), note.out.trim()] {
+        assert!(
+            f.read(path).contains("## まとめ\n\n| 項目 | 内容 |"),
+            "{path}"
+        );
+    }
+    let sections: Vec<String> = f
+        .read(spec.out.trim())
+        .lines()
+        .filter_map(|l| l.strip_prefix("## ").map(str::to_string))
+        .collect();
+    assert_eq!(
+        sections,
+        [
+            "まとめ",
+            "背景と目的",
+            "範囲",
+            "利用の流れ",
+            "画面",
+            "データ",
+            "構成と変更箇所",
+            "要件",
+            "状態と例外",
+            "非機能",
+            "未決定とリスク",
+            "実装の記録"
+        ]
+    );
+
+    let check = f.ika(&["check"]);
+    assert!(check.ok, "{}", check.out);
+    assert!(
+        check.out.contains("design.md: 節「全体構成」が空です"),
+        "{}",
+        check.out
+    );
+}
+
+#[test]
+fn filled_summary_tables_are_accepted_and_long_lists_are_noticed() {
+    let f = Fixture::new("visual-notices");
+    let table = "## まとめ\n\n| 項目 | 内容 |\n|---|---|\n| 結論 | a |\n| 今 | b |\n| あなたがすること | なし |\n";
+    let new = |slug: &str, body: String| {
+        f.ika_with(
+            &["new", "note", slug, "-d", "tech", "--slug", slug, "--stdin"],
+            Some(&body),
+        )
+    };
+    let good = new("good", table.into());
+    assert!(good.ok && !good.err.contains("注意:"), "{}", good.err);
+    let blank = new("blank", table.replace("| b |", "| |"));
+    assert!(blank.err.contains("書いていない"), "{}", blank.err);
+
+    let long = new("long", format!("{table}\n## 詳細\n\n{}", "- x\n".repeat(6)));
+    assert!(
+        long.ok && long.err.contains("箇条書きが 6 項目"),
+        "{}",
+        long.err
+    );
+    let check = f.ika(&["check"]);
+    assert!(check.ok, "{}", check.out);
+    assert!(check.out.contains("-long.md: "), "{}", check.out);
+}
+
+#[test]
+fn attach_copies_an_image_next_to_the_document() {
+    let f = Fixture::new("attach");
+    let doc = "kb/projects/foo/README.md";
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\0";
+    let image = f.dir.join("work/Top Page.png");
+    fs::write(&image, png).unwrap();
+    let text = f.dir.join("work/fake.png");
+    fs::write(&text, "not an image").unwrap();
+    let (image, text) = (image.to_str().unwrap(), text.to_str().unwrap());
+
+    for bad in [
+        ["kb", "attach", text, "--to", doc, "--alt", "a"],
+        ["kb", "attach", image, "--to", doc, "--alt", " "],
+        [
+            "kb",
+            "attach",
+            image,
+            "--to",
+            "kb/projects/foo/none.md",
+            "--alt",
+            "a",
+        ],
+        [
+            "kb",
+            "attach",
+            image,
+            "--to",
+            "data/projects.csv",
+            "--alt",
+            "a",
+        ],
+    ] {
+        assert!(!f.ika(&bad).ok, "{bad:?}");
+    }
+    assert!(!f.exists("kb/projects/foo/img"));
+
+    let args = ["kb", "attach", image, "--to", doc, "--alt", "トップ画面"];
+    let run = f.ika(&args);
+    assert!(run.ok, "{}", run.err);
+    assert_eq!(run.out.trim(), "![トップ画面](img/readme-top-page.png)");
+    let saved = "kb/projects/foo/img/readme-top-page.png";
+    assert_eq!(fs::read(f.root().join(saved)).unwrap(), png);
+    assert!(!f.ika(&args).ok, "同じ名前は上書きしない");
+
+    assert!(f.ika_with(&["kb", "append", doc], Some(&run.out)).ok);
+    assert!(f.ika(&["check"]).ok);
+    let export = f.ika(&["export", "html", doc]);
+    assert!(export.ok, "{}", export.err);
+    let html = fs::read_to_string(export.out.lines().last().unwrap()).unwrap();
+    assert!(html.contains("data:image/png;base64,"));
+    let server = f.serve();
+    assert_eq!(get(&server, &format!("/{saved}")).status, 200);
+}

@@ -7,6 +7,7 @@ pub fn get(name: &str) -> Option<&'static str> {
         "insight" => include_str!("../../templates/insight.md"),
         "decision" => include_str!("../../templates/decision.md"),
         "spec" => include_str!("../../templates/spec.md"),
+        "design" => include_str!("../../templates/design.md"),
         "project" => include_str!("../../templates/project.md"),
         _ => return None,
     })

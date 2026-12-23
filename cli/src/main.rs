@@ -22,6 +22,7 @@ mod registry;
 mod render;
 mod root;
 mod serve;
+mod shape;
 mod skills;
 mod summary;
 mod templates;

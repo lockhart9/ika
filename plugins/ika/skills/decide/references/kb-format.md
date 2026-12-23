@@ -1,17 +1,17 @@
 # kb — ナレッジベースの書式
 
-フロントマター・ファイル名・リンクの書き方。`ika new` がパスとフロントマターを作り、`ika check` が検証するので、指摘が出たとき・CLI なしで書くときに読む。どの領域・種類に置くかは `kb-layout.md`。
+フロントマター・ファイル名・リンクの書き方。`ika new` がパスとフロントマターを作り、`ika check` の指摘が出たとき・CLI なしで書くときに読む。置き場所は `kb-layout.md`。
 
 ## フロントマター
 
-すべての Markdown の先頭に置く。`ika check` が検証する。
+すべての Markdown の先頭に置く。
 値は1行で書き、リストは `[a, b]` のインライン形式にする（複数行のYAMLは使わない）。
-領域はディレクトリで決まるので、フロントマターには書かない。
+領域はディレクトリで決まるので書かない。
 
 ```yaml
 ---
 title: 内容が分かる一文のタイトル
-type: note            # project | spec | note | insight | decision | source
+type: note            # project | spec | design | note | insight | decision | source
 date: 2026-10-14      # 作成日。insight と project は最終更新日として使う
 reviewed: 2026-10-20  # 任意。確かめ直した日（ika kb review）。stale は date と遅いほうを基準にする
 projects: [foo]       # data/projects.csv の name。横断的な内容なら複数、無関係なら []
@@ -30,21 +30,26 @@ status: accepted      # decision と spec のみ必須。decision: proposed | ac
 | project | `projects/<name>/README.md` | 固定 | プロダクトの現状。変わったら更新する |
 | note | `<領域>/notes/YYYY/` | `YYYY-MM-DD-<slug>.md` | 情報収集・調査・ログ。原則追記のみ |
 | insight | `<領域>/insights/` | `<slug>.md` | 蒸留した知見。根拠の note へリンクし、育てる |
-| decision | `<領域>/decisions/` | `YYYY-MM-DD-<slug>.md` | 意思決定。覆したら新しい decision を作り、古い方を `superseded` にする |
-| source | `projects/<name>/sources/`・`<領域>/sources/` | `<slug>.md` | 外部のドキュメント（仕様書・Drive・Notion・docx・xlsx・pptx・pdf・html）の全文。`ika import` で作り、同じ `source` で取り込み直すと上書きされる。直接編集せず、要点は README・要件書・ノートに書いてリンクする。原本のリンクを前提にしているので、本文のリンク切れは `ika check` で確かめない |
+| decision | `<領域>/decisions/` | `YYYY-MM-DD-<slug>.md` | 意思決定。覆すときは新しく作り、古い方を `superseded` に |
+| source | `projects/<name>/sources/`・`<領域>/sources/` | `<slug>.md` | 外部の資料の全文。`ika import` で作り、取り込み直すと上書きされる。直接編集せず、要点は README・要件書・ノートに書いてリンクする。本文のリンク切れは確かめない |
+| design | `projects/<name>/` | `design.md` | 設計書。プロダクトごとに1枚、今の形に直す |
 | spec | `projects/<name>/specs/` | `<slug>.md` | 要件書。機能1つ分の目的・範囲・受け入れ条件。`draft`（承認待ち）→ `approved` → `done`（実装済み。作った形に直す）、やめたら `dropped`。`projects` は置き場所のプロダクト1つ |
 
-プロダクト固有の資料が増えたら `projects/<name>/` の下に置いてよい（type は内容に合わせる）。
+ほかの資料も `projects/<name>/` の下に置いてよい（type は内容に合わせる）。
 
 ## まとめ
 
-人は先頭だけ読む。最初の節を `## まとめ` にし、`結論`・`今`・`あなたがすること`（無ければ「なし」）を各1行、120字までで書く。README は `結論` の代わりに `何`。追記したらここも直す。insight と source には要らない。
+人は先頭だけ読む。最初の節を `## まとめ` にし、表 `| 項目 | 内容 |` で `結論`（README は `何`）・`今`・`あなたがすること`（無ければ「なし」）を各120字まで。追記したら直す。insight と source には要らない。
+
+## 表と図を中心に
+
+箇条書きは1節5項目まで、超えるなら表。1セル1事実で60字まで。流れや構造は図にする。画像は `ika kb attach` で添え、代替文と表にも要点を書く（AI は画像を読めない）。ひな形の節の名前は変えず、該当しなければ「なし: 理由」と書く。
 
 ## 図
 
-流れ・構成・データの形・経緯・案の比較は図にする。言語名つきのコードブロック（` ```seq `・` ```flow ` など。Mermaid は使わない）で書き、記法は [diagrams.md](diagrams.md)。
+言語名つきのコードブロック（` ```flow ` など。Mermaid は使わない）で書き、記法は [diagrams.md](diagrams.md)。
 
 ## リンク
 
 ノート間は相対パスの Markdown リンクで張る（例: `[根拠](../notes/2026/2026-10-14-foo.md)`）。
-Obsidian 等の `[[...]]` 記法は、ChatGPT や Codex で解決できないので使わない。
+`[[...]]` 記法は ChatGPT や Codex で解けないので使わない。

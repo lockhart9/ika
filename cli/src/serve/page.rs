@@ -893,9 +893,11 @@ pub fn search_page(root: &Path, req: &Request) -> Result<String> {
         .into_iter()
         .map(|p| p.name)
         .collect();
-    let kinds: Vec<_> = ["decision", "insight", "project", "spec", "note", "source"]
-        .map(String::from)
-        .into();
+    let kinds: Vec<_> = [
+        "decision", "insight", "project", "design", "spec", "note", "source",
+    ]
+    .map(String::from)
+    .into();
 
     let titles = docs(root)?;
     let page = |query: &str, body: String| -> Result<String> {

@@ -502,8 +502,9 @@ pub fn percent_encode(text: &str) -> String {
 }
 
 /// 種類（`type`）の並びと呼び名。一覧はどこでもこの順にする
-pub const KINDS: [(&str, &str); 6] = [
+pub const KINDS: [(&str, &str); 7] = [
     ("spec", "要件書"),
+    ("design", "設計書"),
     ("decision", "決定"),
     ("insight", "知見"),
     ("project", "プロダクト概要"),
